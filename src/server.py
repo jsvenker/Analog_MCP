@@ -40,6 +40,18 @@ def _server_alive(log_name: str) -> bool:
     pid = log_name[:-len(".log")].rsplit("_", 1)[-1]
     if not pid.isdigit():
         return False
+    if os.name == "nt":
+        # os.kill(pid, 0) on Windows sends CTRL_C_EVENT to a console process group: ask for the process instead
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:
