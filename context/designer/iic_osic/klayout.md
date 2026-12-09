@@ -77,6 +77,11 @@ Symmetry comes first (execution contract, rule 10). Tested on a 5-transistor OTA
   pitch further (1.38 µm at `l="1u"`; read yours: `[s.dbbox() for s in pcell.shapes(ly.layer(8, 0)).each()]`),
   so a finger whose left strip is centred at `x` goes at `x - 0.15`. Order the fingers A B B A (common centroid):
   LVS combines the parallel fingers into the schematic's device, their widths adding up.
+- Below `w="0.3u"` the MOS PCell draws a dogbone: the diffusion is 0.3 µm tall at the contacts with the channel
+  centred in it, the strip pitch is `l` + 0.44 µm (`l` + 0.38 µm from 0.3 µm up), the gate starts 0.22 µm right of
+  the left strip's centre (0.19 µm), and the gate's end caps reach 0.18 µm beyond the centred channel, not beyond
+  0 and `w`. Gate extensions and bars placed by the wide geometry miss the gate by 0.03 µm (Gat.b, Gat.d). Tested,
+  nmos and pmos, at `w` 0.16 to 0.26 µm and `l` 0.2 to 1 µm.
 - Put the symmetry axis at x = 0, and every row, tie, via, route and pin either on the axis or as a mirrored pair,
   except the wires that take the pins out to the cell's left and right edges ("Pins"). A net that leaves the row as
   a left and a right half (the shared sources of an A B B A pair) must be joined across the axis, or LVS sees two

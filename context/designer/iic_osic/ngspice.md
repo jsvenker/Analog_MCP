@@ -71,3 +71,22 @@ variable. Trace names are lower case: `v(<net>)`, `i(<source>)`.
 `verify` PEX writes the extracted subcircuit (guide `verification`). `.include` it in the testbench in place of the
 schematic's subcircuit, and connect it by the port order of its `.subckt` line, which differs between the PEX
 engines.
+
+## Open-loop gain
+
+An amplifier with 80 dB or more of open-loop gain will not hold its operating point in an open-loop testbench: its
+input offset drives the output to a rail. Close the loop for DC only, with an inductor from the output to the
+inverting input and a capacitor from that input to ground, and measure the gain well above their corner:
+
+```
+Vsh fb out 0.1     ; the output's DC level: the inverting input's, less 0.1 V
+Lfb fb inn 1G
+Cfb inn 0 1
+.control
+ac dec 100 1 10G
+meas ac a0 find vdb(out) at=10
+.endc
+```
+
+Tested on a gain-boosted folded cascode of 86 dB: the operating point is the closed loop's, the AC response the
+open loop's from 1 Hz up.

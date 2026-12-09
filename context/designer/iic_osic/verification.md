@@ -60,3 +60,10 @@ def describe(dev):
 - The reply names the extracted netlist, `<out_dir>/<cell>.pex.spice`, and counts its elements. Its `.subckt`
   has the cell's name and ports; Magic orders the ports its own way, so read the line before you connect it in a
   testbench (guide `ngspice`).
+- Magic names the nets without a label by a coordinate (`a_n2838_0#`). To learn which parasitic costs a
+  specification, name them: match the extracted devices to the schematic's by model, `l` and `w` per finger, from
+  the ports inwards, each terminal named once every matching finger agrees on it. Then sum each net's
+  capacitances, add them to the schematic as capacitors to ground, and drop one net at a time. Tested on a
+  gain-boosted folded cascode (84 fingers, 29 nets, every net named): the grounded copy reproduced the extracted
+  UGF within 6% and the phase margin within 0.4°, but not the settling, which also turns on the coupling
+  capacitances between signal nets.
