@@ -88,6 +88,19 @@ sum((pya.Region(top.begin_shapes_rec(li)) ^ pya.Region(top.begin_shapes_rec(li))
     for li in ly.layer_indexes()) * ly.dbu ** 2      # um2
 ```
 
+## Vias
+
+Vias cost nothing: put as many as fit wherever two layers connect (execution contract, rule 11). The `via_stack`
+PCell draws arrays (`vn_columns` × `vn_rows`) with every enclosure: contacts on a 0.34 µm pitch, Via1 on 0.41 µm.
+Tested on a 5-transistor OTA:
+
+- Along a source/drain strip: one column of `n = int((length + 0.12) / 0.41)` Metal1-Metal2 vias, 0.41 n - 0.12 µm
+  long and 0.21 µm wide (9 on a 4 µm strip), with the Metal2 above covering the whole column.
+- On the end of a gate of `l="1u"`: a GatPoly stack of 3 columns by 2 rows below the finger (poly pad
+  0.98 × 0.64 µm). Along a poly bar: one row of as many columns as the bar holds (17 on a 5.8 µm bar).
+- Metal1 wider than 0.3 µm that runs more than 1 µm alongside another Metal1 shape needs 0.22 µm from it, not
+  0.18 µm (DRC `M1.e`): the wide pad of a large array is such a shape.
+
 ## Viewing
 
 - `view.zoom_fit()`, `view.zoom_box(pya.DBox(x1, y1, x2, y2))`, `view.max_hier()` (draw every level).

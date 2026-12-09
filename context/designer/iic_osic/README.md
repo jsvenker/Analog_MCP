@@ -34,6 +34,9 @@ sizing, analyses and measurements from the user's objective.
     symmetrical as possible. Matched devices (differential pairs, current mirrors) go in a common-centroid order
     with dummies at the row ends, the whole cell mirror-symmetric about one axis, every net routed on the axis or as
     a mirrored pair. Check it before you call a layout done (guide `klayout`, "Symmetric layout").
+11. **Vias are free.** Wherever two layers connect, put as many contacts and vias as fit: a via column along the
+    whole of every source/drain strip that connects up, contact arrays on gate ends and along poly bars, several
+    vias at every change of metal (guide `klayout`, "Vias").
 
 ## Guides
 
