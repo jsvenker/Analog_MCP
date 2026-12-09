@@ -115,7 +115,7 @@ pair and the tail above VSS), its symmetry axis vertical:
 
 Placement serves the routing, and the routing runs over the transistors (execution contract, rule 13). Tested on a
 42-transistor gain-boosted folded-cascode OTA (84 fingers in 6 rows): rows set apart for routing channels, then the
-same rows packed to the front-end rules with Metal3 and Metal4 over them. Its area fell from 1803 to 649 µm², its
+same rows packed to the front-end rules with Metal3 and Metal4 over them. Its area fell from 1801 to 612 µm², its
 fold nodes' wiring from 9.7 to 7.2 fF and its tail's from 7.3 to 3.6 fF, and its post-layout UGF rose from 343 to
 355 MHz.
 
