@@ -90,16 +90,30 @@ sum((pya.Region(top.begin_shapes_rec(li)) ^ pya.Region(top.begin_shapes_rec(li))
 
 ## Vias
 
-Vias cost nothing: put as many as fit wherever two layers connect (execution contract, rule 11). The `via_stack`
-PCell draws arrays (`vn_columns` × `vn_rows`) with every enclosure: contacts on a 0.34 µm pitch, Via1 on 0.41 µm.
-Tested on a 5-transistor OTA:
+Vias cost nothing, but the metal they land on can (execution contract, rule 11). The `via_stack` PCell draws arrays
+(`vn_columns` × `vn_rows`) with every enclosure: contacts on a 0.34 µm pitch, Via1 on 0.41 µm. Tested on a
+5-transistor OTA:
 
-- Along a source/drain strip: one column of `n = int((length + 0.12) / 0.41)` Metal1-Metal2 vias, 0.41 n - 0.12 µm
-  long and 0.21 µm wide (9 on a 4 µm strip), with the Metal2 above covering the whole column.
+- A strip that carries current (a tail, a rail): one column of `n = int((length + 0.12) / 0.41)` Metal1-Metal2 vias
+  along the whole strip, 0.41 n - 0.12 µm long and 0.21 µm wide (9 on a 4 µm strip), with the Metal2 above covering
+  the whole column.
+- A strip of a high-impedance signal node (an amplifier's output, a current mirror's gate node): only the vias
+  where the routing's Metal2 meets it, a `vn_rows=2` stack at its end, and one GatPoly-Metal2 stack where a riser
+  crosses a gate bar, with no contact strip along the bar. On the OTA, full columns on every strip and a contact
+  strip along the mirror's gate bar added 1.3 fF on x (the mirror's gate node) and 0.4 fF on OUT and cost 0.5% of
+  the UGF (149.30 to 148.50 MHz), most of it through the OUT-x coupling across the mirror output's gate and drain
+  (Miller). With full columns on the tail only, the UGF is 149.34 MHz.
 - On the end of a gate of `l="1u"`: a GatPoly stack of 3 columns by 2 rows below the finger (poly pad
-  0.98 × 0.64 µm). Along a poly bar: one row of as many columns as the bar holds (17 on a 5.8 µm bar).
+  0.98 × 0.64 µm). On the OTA's inputs it costs nothing in an open-loop testbench, whose ideal sources drive them;
+  in a circuit, input capacitance loads the driver. Along a poly bar not on a high-impedance signal node: one row
+  of as many columns as the bar holds (17 fit on a 5.8 µm bar).
 - Metal1 wider than 0.3 µm that runs more than 1 µm alongside another Metal1 shape needs 0.22 µm from it, not
   0.18 µm (DRC `M1.e`): the wide pad of a large array is such a shape.
+- PEX mode 2 extracts capacitance only: it shows the metal a via needs, not its lower resistance. For both, run
+  `sak-pex.sh -m 3 -t 0 -r 0 -y 0 -w pex_rc <cell>.gds` in the layout's directory (`run_terminal_command`): the
+  verify tool's mode 3 keeps extresist's defaults, which leave out nets under 10 Ω end to end and merge resistors
+  under 1 Ω. On the OTA the vias cut its nets' resistance 2 to 6 times, worth 0.05 MHz of UGF: at microamps every
+  node sits at kilohms.
 
 ## Viewing
 

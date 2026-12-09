@@ -36,7 +36,10 @@ sizing, analyses and measurements from the user's objective.
     a mirrored pair. Check it before you call a layout done (guide `klayout`, "Symmetric layout").
 11. **Vias are free.** Wherever two layers connect, put as many contacts and vias as fit: a via column along the
     whole of every source/drain strip that connects up, contact arrays on gate ends and along poly bars, several
-    vias at every change of metal (guide `klayout`, "Vias").
+    vias at every change of metal (guide `klayout`, "Vias"). The metal they land on is not free, though: keep full
+    via columns on the nets that carry current (tail, rails, guard-ring ties), where they help electromigration and
+    IR drop, but on the high-impedance signal nodes whose capacitance sets the cell's poles (an amplifier's output,
+    a current mirror's gate node) use only the vias that fit in the metal the routing needs anyway.
 
 ## Guides
 
