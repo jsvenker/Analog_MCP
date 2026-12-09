@@ -55,6 +55,8 @@ draws a rectangle in micrometres; `pya.DPath` and `pya.DPolygon` draw the others
 | Metal2 | 10/0 | 10/2 | 10/25 |
 | pSD | 14/0 | | |
 | Via1 | 19/0 | | |
+| Via2 | 29/0 | | |
+| Metal3 | 30/0 | 30/2 | 30/25 |
 | NWell | 31/0 | 31/2 | 31/25 |
 | Substrate | 40/0 | | 40/25 |
 | TopMetal1 | 126/0 | 126/2 | 126/25 |
@@ -75,18 +77,34 @@ Symmetry comes first (execution contract, rule 10). Tested on a 5-transistor OTA
   pitch further (1.38 µm at `l="1u"`; read yours: `[s.dbbox() for s in pcell.shapes(ly.layer(8, 0)).each()]`),
   so a finger whose left strip is centred at `x` goes at `x - 0.15`. Order the fingers A B B A (common centroid):
   LVS combines the parallel fingers into the schematic's device, their widths adding up.
-- Put the symmetry axis at x = 0, and every row, tie, via, route and pin either on the axis or as a mirrored pair.
-  A net that leaves the row as a left and a right half (the shared sources of an A B B A pair) must be joined
-  across the axis, or LVS sees two nets.
+- Put the symmetry axis at x = 0, and every row, tie, via, route and pin either on the axis or as a mirrored pair,
+  except the wires that take the pins out to the cell's left and right edges ("Pins"). A net that leaves the row as
+  a left and a right half (the shared sources of an A B B A pair) must be joined across the axis, or LVS sees two
+  nets.
 - Dummy gates at both ends of each row: GatPoly of the fingers' length, 0.18 µm from the row's Activ, each tied
   to its row's rail through a `via_stack` from GatPoly. Left floating, they are floating nets in PEX.
-- Check the symmetry before LVS; the area that differs from the mirror image must be 0:
+- Check the symmetry before the pin wires go in; the area that differs from the mirror image must be 0:
 
 ```python
 mirror = pya.ICplxTrans(1.0, 180.0, True, 0, 0)    # mirror about the y axis
 sum((pya.Region(top.begin_shapes_rec(li)) ^ pya.Region(top.begin_shapes_rec(li)).transformed(mirror)).area()
     for li in ly.layer_indexes()) * ly.dbu ** 2      # um2
 ```
+
+## Pins
+
+Pins go on the cell's edges, as the schematic reads (execution contract, rule 12): VDD on top, VSS at the bottom,
+inputs on the left, outputs on the right. Tested on a 5-transistor OTA drawn upright (the PMOS mirror under VDD, the
+pair and the tail above VSS), its symmetry axis vertical:
+
+- Build the mirror-symmetric core and check it, then read the edges from `top.dbbox()` and add the pin wires. Do not
+  turn the finished cell to bring its pins to the sides: the rails turn with them.
+- VDD and VSS: labels on the axis, on the top side of the N-well ring and the bottom side of the p+ ring.
+- Every other pin: a straight horizontal wire to its edge, between the device rows and over no transistor channel,
+  labelled at its end on the edge. On the OTA: INP and INN on Metal3 between the pair and the tail (above the tail's
+  Metal2 risers), VBN on Metal2 along its gate bar below the tail, OUT on Metal3 between the two guard rings.
+- The wires are the cell's only asymmetry: 7.9 µm² on the OTA, its core 0. They cost 0.3% of its UGF (149.34 to
+  148.87 MHz).
 
 ## Vias
 
