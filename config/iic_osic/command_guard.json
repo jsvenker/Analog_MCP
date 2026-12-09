@@ -1,0 +1,5 @@
+{
+  "enabled": true,
+  "allowed_dirs": ["/foss/designs", "/tmp"],
+  "block_history_bang": false
+}

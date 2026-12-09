@@ -1,0 +1,82 @@
+# KLayout through the bridge
+
+`klayout(action='run', command=<Python>)` runs Python inside the live KLayout: editor mode, with the `sg13g2`
+technology and the PDK's PCell libraries. `pya` is imported, and the namespace persists across requests. The reply
+holds what the code printed, then `RESULT: <repr of its last expression>`, or `RESULT: ERROR (...)` with the
+traceback. KLayout's Python API: https://www.klayout.de/doc/code/index.html
+
+Actions: `start` (opens `file_path` if given), `open` (`file_path`, in a new view), `status` (the views: file,
+cell, technology, unsaved), `screenshot` (PNG of the current view with every hierarchy level drawn, as an image),
+`stop` (closes KLayout: unsaved changes are lost), `run_terminal_command`.
+
+## A layout from PCells
+
+Tested:
+
+```python
+mw = pya.MainWindow.instance()
+cv = mw.create_layout("sg13g2", 1)        # technology sg13g2; mode 1: in a new view
+view = mw.current_view()
+ly = cv.layout()                          # database unit 0.001 um
+top = ly.create_cell("inv")
+cv.cell = top
+def device(name, x_um, y_um, **params):
+    pcell = ly.create_cell(name, "SG13_dev", params)    # the PCell variant with these parameters
+    top.insert(pya.DCellInstArray(pcell.cell_index(), pya.DTrans(pya.DVector(x_um, y_um))))
+    return pcell
+n = device("nmos", 0, 0, w="1u", l="0.13u", ng=1)
+p = device("pmos", 0, 3, w="2u", l="0.13u", ng=1)
+ly.write("/foss/designs/inv/inv.gds")
+view.zoom_fit()
+(str(n.dbbox()), str(p.dbbox()))
+```
+
+- Place with `pya.DTrans(pya.DVector(x, y))`, in micrometres. `pya.DTrans(0, 3)` with integers is the
+  (rotation, mirror) constructor: it mirrors the cell instead of moving it.
+- PCell parameters are strings with units (`w="1u"`), as the PCell declares them. List them:
+  `[(p.name, p.default) for p in pya.Library.library_by_name("SG13_dev", "sg13g2").layout().pcell_declaration("nmos").get_parameters() if not p.hidden]`.
+  The guide `devices` lists the PCells.
+- `cell.dbbox()` is a cell's extent in micrometres. A MOS PCell's terminals are its pin shapes: source and drain
+  on Metal1.pin (8/2), the gate on GatPoly.pin (5/2). Read them to route to them:
+  `[s.dbbox() for s in pcell.shapes(ly.layer(8, 2)).each()]`.
+
+## Shapes, layers, labels
+
+`ly.layer(<layer>, <datatype>)` returns a layer's index; `top.shapes(<index>).insert(pya.DBox(x1, y1, x2, y2))`
+draws a rectangle in micrometres; `pya.DPath` and `pya.DPolygon` draw the others.
+
+| Layer | drawing | pin | text |
+|---|---|---|---|
+| Activ | 1/0 | 1/2 | |
+| GatPoly | 5/0 | 5/2 | |
+| Cont | 6/0 | | |
+| nSD | 7/0 | | |
+| Metal1 | 8/0 | 8/2 | 8/25 |
+| Metal2 | 10/0 | 10/2 | 10/25 |
+| pSD | 14/0 | | |
+| Via1 | 19/0 | | |
+| NWell | 31/0 | 31/2 | 31/25 |
+| Substrate | 40/0 | | 40/25 |
+| TopMetal1 | 126/0 | 126/2 | 126/25 |
+
+All of them: `$PDK_ROOT/$PDK/libs.tech/klayout/tech/sg13g2.lyp`. Vias between metals: the `via_stack` PCell
+(`b_layer="Metal1"`, `t_layer="Metal2"`, `vn_columns`, `vn_rows`).
+
+A net's name for LVS is a text label on the metal's text layer, over a shape of that metal, as in IHP's standard
+cells: `top.shapes(ly.layer(8, 25)).insert(pya.DText("VDD", pya.DTrans(pya.DVector(x, y))))`. Label every port
+of the cell with its schematic name.
+
+## Viewing
+
+- `view.zoom_fit()`, `view.zoom_box(pya.DBox(x1, y1, x2, y2))`, `view.max_hier()` (draw every level).
+- The `screenshot` action draws every hierarchy level, then restores the view's own setting.
+- IHP's standard cells, a model for compact layout: `$PDK_ROOT/$PDK/libs.ref/sg13g2_stdcell/gds/sg13g2_stdcell.gds`
+  (netlists: `.../cdl/sg13g2_stdcell.cdl`).
+
+## Pitfalls
+
+- Save with `ly.write(path)`. The top cell's name is the cell name that LVS compares.
+- pya makes a getter that has a setter into a property: `view.active_cellview_index`, `view.max_hier_levels`,
+  `cv.cell_name`, `cell.name` take no parentheses; `cv.filename()`, `cv.is_dirty()`, `ly.top_cell()` are methods.
+- A script that opens a dialog waits for the user, and the request times out: no file dialogs, no menu actions
+  (`mw.cm_*`) that ask.

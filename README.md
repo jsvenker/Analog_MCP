@@ -15,6 +15,50 @@
 
 ---
 
+## 🔓 This fork: the open-source flow on IIC-OSIC-TOOLS with IHP SG13G2
+
+This fork adds a second profile, `iic_osic`, which drives the open-source tools of
+[IIC-OSIC-TOOLS](https://github.com/iic-jku/IIC-OSIC-TOOLS) with IHP's open SG13G2 PDK (`ihp-sg13g2`, 130 nm SiGe
+BiCMOS), all in one local Docker container, in place of Virtuoso, Eldo and Calibre on a remote server:
+
+| Tool | What it does (its counterpart in the default profile) |
+|---|---|
+| `xschem` | drives the live xschem schematic editor with Tcl, through a bridge inside it (Virtuoso schematics) |
+| `klayout` | drives the live KLayout layout editor with Python (pya), the PDK's PCells loaded (Layout XL) |
+| `ngspice` | batch and interactive ngspice with the PDK's models, measurements, waveforms as images (Eldo) |
+| `verify` | DRC, LVS and PEX with the PDK's decks through the kit's sak scripts, results loaded into KLayout (Calibre) |
+| `remote_control` | shell commands and file I/O in the container, under the command guard |
+| `designer_guide` | the profile's guides for agents, `context/designer/iic_osic/` |
+
+Both editors run on the user's display, so the user sees, and can take over, what the agent draws; `screenshot`
+returns a PNG of the schematic or layout for the agent to check. The default profile is unchanged.
+
+Run it with the profile's config directory and an IIC-OSIC-TOOLS checkout, whose `start_x.sh` makes the X11
+container when it does not exist yet:
+
+```
+EDA_MCP_CONFIG_DIR=config/iic_osic IIC_OSIC_TOOLS_DIR=~/iic-osic-tools python server.py
+```
+
+How it works:
+
+- `config_server.json` in the config directory chooses the tools and the instructions; `config.json` gives the
+  shell (`shell_command` runs `server_side/iic_osic/container_shell.sh`, bash in the container, in place of csh over
+  ssh); `command_guard.json` names the directories where destructive commands may act.
+- `container_shell.sh` runs each tool's persistent shell in a session of its own inside the container, and ends
+  that session when the server goes away: an ngspice REPL would otherwise keep running.
+- `server_side/xschem/mcp_bridge.tcl` and `server_side/klayout/mcp_bridge.py` read requests from a FIFO in the
+  editor's event loop and write each reply to a file, as the Virtuoso FIFO bridge does.
+- Tests: `tests/test_iic_osic.py` (the transport on bash, the ngspice REPL against a fake ngspice, measurements,
+  waveforms, the guard's options, the profile's tools and guides).
+
+Changes to shared code, which serve the default profile too: `RemoteSession` keeps output that does not end in a
+newline and puts its sentinel on a line of its own (a heredoc, a trailing comment or `&` hung it), and takes
+`shell`, `shell_command` and an opt-in `match_anywhere` for interactive streams; the command guard has a
+`block_history_bang` option, and its refusal names the profile's own file.
+
+---
+
 ## 📹 Demo Video
 
 <video src="https://github.com/user-attachments/assets/091cc42f-4188-4e31-8d5c-49ad20e18e45" autoplay loop muted playsinline controls width="100%"></video>

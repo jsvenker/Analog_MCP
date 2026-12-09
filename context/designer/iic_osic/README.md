@@ -1,0 +1,53 @@
+# EDA_MCP designer context: IIC-OSIC-TOOLS with IHP SG13G2
+
+An operational specification for an agent that designs circuits through this server's `iic_osic` profile: the
+open-source tools of IIC-OSIC-TOOLS in one container, with IHP's open SG13G2 PDK active (130 nm SiGe BiCMOS,
+`PDK=ihp-sg13g2`). xschem draws schematics, KLayout draws layouts, ngspice simulates, and the PDK's decks run DRC,
+LVS and PEX through the kit's sak scripts. It is not a tutorial and prescribes no design method: choose topology,
+sizing, analyses and measurements from the user's objective.
+
+## Execution contract
+
+1. **Container paths.** Every tool works in the same container. The user's designs live under `/foss/designs`,
+   which is their design folder outside the container too. Give a design a folder of its own,
+   `/foss/designs/<design>/`, its simulation netlists `<design>/simulation/`.
+2. **Live editors, shared with the user.** xschem and KLayout run on the user's display, and your Tcl (xschem)
+   or Python (KLayout) runs inside them. Check what is open (`status`) before editing; never overwrite a file the
+   user did not ask you to change; save your work.
+3. **Read every reply.** A `run` reply ends in `RESULT: <value>`, or in `RESULT: ERROR (<message>)` with its
+   trace: fix the script and send it again. A `run` that timed out may still be running behind a dialog: look
+   (`status`, `screenshot`) before you resend anything that changes the design.
+4. **Look at what you drew.** Take a `screenshot` after placing and wiring a schematic and after layout edits,
+   and check it against your intent.
+5. **Netlist from the schematic.** Simulate the netlist xschem writes; do not retype a schematic's connectivity
+   into a deck.
+6. **PDK models.** Simulate with the PDK's model libraries and corners (guide `ngspice`).
+7. **Observed results only.** Call a layout clean only from a `verify` result you have seen: DRC with 0
+   violations at a stated level, LVS `match`.
+8. **Cell names.** Do not name a cell like a PDK library cell (`sg13g2_*`): LVS reads IHP's standard-cell
+   library with your netlist, and a second definition of a cell breaks it.
+9. **Shells.** Each tool keeps a shell of its own (working directory, environment). `remote_control` may delete
+   or overwrite only under `/foss/designs` and `/tmp`; ask the user for anything else. ngspice's interactive
+   session holds the ngspice tool's shell until `stop_interactive`.
+
+## Guides
+
+| Topic | Read it for |
+|---|---|
+| `xschem` | schematics and testbenches through the Tcl bridge: symbols, ports, wires and labels, properties, saving, netlisting |
+| `klayout` | layouts through pya: SG13_dev PCells, layers, shapes and labels, saving, viewing |
+| `ngspice` | simulation: model libraries and corners, batch and interactive runs, measurements, waveform plots |
+| `verification` | DRC, LVS and PEX with `verify`: engines, levels, netlist formats, reading results |
+| `devices` | the SG13G2 devices: symbols, PCells, models, parameters and limits |
+
+`designer_guide(topic='<topic>')` returns one.
+
+## The flow
+
+1. Schematic of the cell in xschem with its ports, saved as `/foss/designs/<design>/<cell>.sch`, and a testbench
+   schematic around it.
+2. Netlist the testbench in xschem, simulate it with ngspice, size and iterate.
+3. Layout of the cell in KLayout from SG13_dev PCells, wired in metal with net labels, saved as `<cell>.gds`
+   with top cell `<cell>`.
+4. `verify` DRC (KLayout, level `macro`) and fix until clean; LVS of `<cell>.gds` against `<cell>.sch` until
+   `match`; PEX, and simulate the extracted netlist in the testbench.

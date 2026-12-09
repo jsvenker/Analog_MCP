@@ -1,0 +1,61 @@
+# Verification with verify
+
+`verify` runs the PDK's decks through IIC-OSIC-TOOLS' sak scripts (`sak-drc.sh`, `sak-lvs.sh`, `sak-pex.sh`).
+Paths are relative to `work_dir` (default `/foss/designs`) or absolute; results go to `out_dir`, by default
+`drc_<cell>`, `lvs_<cell>` or `pex_<cell>` inside `work_dir`. On a failure the reply quotes the script's `[ERROR]`
+lines and names its log.
+
+## DRC
+
+`verify(action='drc', layout='<cell>.gds', engine='klayout', level='macro')`
+
+- `engine`: `klayout` (IHP's sign-off deck), `magic`, `both`, or `gdscheck`.
+- `level`: `precheck` (the core front- and back-end rules), `macro` (default: adds off-grid, pin and zero-area
+  checks; skips chip-level density and antenna), `regular` (every check, for a chip). A single cell can fail fill
+  and density rules (`AFil.g`, `M1.j`) at `regular` although it passes `macro`.
+- The reply lists each violated rule with its description, its count and marker locations (cell, box in µm).
+- `show=True` opens the layout in KLayout and the report in its marker browser, where selecting a marker shows it;
+  or zoom there with the klayout tool, `view.zoom_box(pya.DBox(x1, y1, x2, y2))`, and take a screenshot.
+- A usual first finding on a new cell: `LU.b` (latch-up), an NMOS farther than 20 µm from a substrate tie. Every
+  NMOS needs a `ptap1` near it and every PMOS an `ntap1` in its N-well, tied to the supply nets.
+
+## LVS
+
+`verify(action='lvs', layout='<cell>.gds', schematic='<cell>.sch', cell='<cell>', engine='klayout')`
+
+- `schematic`: the xschem `.sch` of the cell (best: the script netlists it for each engine), a CDL netlist for
+  `klayout`, a SPICE netlist for `magic` (Magic+Netgen), or Verilog. `both` runs both engines; give it the `.sch`,
+  since a netlist suits only one engine and the script skips the other.
+- `cell` is the layout's top cell and the schematic's subcircuit. Port names must match the layout's labels
+  (text layer of the metal, guide `klayout`).
+- The reply: `match` or `MISMATCH`, devices and nets on each side, the unmatched nets, devices and pins.
+- Do not name the cell like a PDK library cell (`sg13g2_*`): the netlist is read with IHP's standard-cell library,
+  and a second definition stops KLayout's run.
+- A device parameter that differs (W, L) shows only as unmatched nets around the device. The cross-reference names
+  it; run in the klayout tool (tested):
+
+```python
+db = pya.LayoutVsSchematic()
+db.read("<work_dir>/<out_dir>/<cell>.klayout.lvs/<cell>.lvsdb")
+xref = db.xref()
+def describe(dev):
+    return dev and dev.expanded_name() + " " + " ".join(
+        f"{p.name}={dev.parameter(p.id()):.3g}" for p in dev.device_class().parameter_definitions() if p.name in ("W", "L"))
+[(str(d.status()), describe(d.first()), describe(d.second()))
+ for c in xref.each_circuit_pair() for d in xref.each_device_pair(c) if d.status() != pya.NetlistCrossReference.Match]
+```
+
+  It returns pairs such as `('MatchWithWarning', '$2 L=0.13 W=1.12', 'P0 L=0.13 W=0.84')`: layout device, then
+  schematic device.
+- `show=True` loads the `.lvsdb` into KLayout's netlist browser.
+
+## PEX
+
+`verify(action='pex', layout='<cell>.gds', cell='<cell>', engine='magic', mode=1)`
+
+- `engine`: `magic` or `kpex` (KLayout-PEX). For `kpex`, `schematic` (a SPICE or CDL netlist) is what it checks
+  the devices and ports against, and it takes the port order from it.
+- `mode`: 1 capacitances to ground, 2 coupling capacitances, 3 full RC.
+- The reply names the extracted netlist, `<out_dir>/<cell>.pex.spice`, and counts its elements. Its `.subckt`
+  has the cell's name and ports; Magic orders the ports its own way, so read the line before you connect it in a
+  testbench (guide `ngspice`).

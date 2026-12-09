@@ -68,24 +68,30 @@ class CommandGuard:
     by a destructive command (rm, mv, chmod, redirects, ...) to sit inside an allowed directory.
     """
 
-    def __init__(self, allowed_dirs: Optional[List[str]] = None, enabled: bool = True, audit_log_path: str = ""):
+    def __init__(self, allowed_dirs: Optional[List[str]] = None, enabled: bool = True, audit_log_path: str = "",
+                 block_history_bang: bool = True, config_file: str = "config/command_guard.json"):
         self.allowed_dirs = [self._norm(d) for d in (allowed_dirs or DEFAULT_ALLOWED_DIRS)]
         self.enabled = enabled
         self.audit_log_path = audit_log_path
+        # Off for a bash session, where '!word' is harmless: only csh expands it there
+        self.block_history_bang = block_history_bang
+        # The file a user adjusts, named in the refusal (a profile has its own)
+        self.config_file = config_file
 
     @classmethod
     def from_config(cls, config_path: str = "", audit_log_path: str = "") -> "CommandGuard":
         """
-        Loads settings from config JSON ({"enabled": bool, "allowed_dirs": [...]}),
+        Loads settings from config JSON ({"enabled": bool, "allowed_dirs": [...], "block_history_bang": bool}),
         overridden by EDA_MCP_COMMAND_GUARD=off and EDA_MCP_GUARD_ALLOWED_DIRS (colon-separated).
         """
-        enabled, allowed = True, list(DEFAULT_ALLOWED_DIRS)
+        enabled, allowed, block_bang = True, list(DEFAULT_ALLOWED_DIRS), True
         if config_path and os.path.exists(config_path):
             try:
                 with open(config_path, "r", encoding="utf-8") as f:
                     cfg = json.load(f)
                 enabled = bool(cfg.get("enabled", True))
                 allowed = cfg.get("allowed_dirs") or allowed
+                block_bang = bool(cfg.get("block_history_bang", True))
             except Exception as e:
                 logger.error(f"Failed to read command guard config {config_path}: {e}")
         env_flag = os.environ.get("EDA_MCP_COMMAND_GUARD", "").strip().lower()
@@ -94,7 +100,12 @@ class CommandGuard:
         env_dirs = os.environ.get("EDA_MCP_GUARD_ALLOWED_DIRS", "").strip()
         if env_dirs:
             allowed = [d for d in env_dirs.split(":") if d.strip()]
-        return cls(allowed_dirs=allowed, enabled=enabled, audit_log_path=audit_log_path)
+        shown = config_path or "config/command_guard.json"
+        root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+        if os.path.isabs(shown) and os.path.abspath(shown).startswith(root + os.sep):
+            shown = os.path.relpath(shown, root)
+        return cls(allowed_dirs=allowed, enabled=enabled, audit_log_path=audit_log_path, block_history_bang=block_bang,
+                   config_file=shown)
 
     # ---------- path helpers ----------
 
@@ -183,7 +194,7 @@ class CommandGuard:
         Returns (is_safe, reason). 'cwd' is the remote directory the command starts in when the
         caller knows it (e.g. tools that 'cd <work_dir>' first); relative paths resolve against it.
         """
-        bang = history_bang(command)    # a hang, not a policy: blocked even with the guard disabled
+        bang = history_bang(command) if self.block_history_bang else ""    # a hang, not a policy: blocked even with the guard disabled
         if bang:
             return False, bang
         if not self.enabled:
@@ -352,5 +363,5 @@ class CommandGuard:
         return (
             f"Error: {reason}\n"
             f"The command was NOT executed. Destructive operations are only allowed inside: {', '.join(self.allowed_dirs)}.\n"
-            f"If this operation is genuinely required, ask the human user to run it or to adjust config/command_guard.json."
+            f"If this operation is genuinely required, ask the human user to run it or to adjust {self.config_file}."
         )

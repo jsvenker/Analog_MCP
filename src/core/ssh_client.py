@@ -43,18 +43,26 @@ class RemoteSession:
             
         self.ssh_host = self.config.get("ssh_host", "eda-uni")
         self.env_setup_cmd = self.config.get("env_setup_cmd", "source /cadence/cshrc")
+        # The persistent shell: csh on the EDA server over ssh by default, or any command that starts a shell
+        # reading commands from stdin ("shell_command", where {base_dir} stands for the repository root), such
+        # as bash in a local IIC-OSIC-TOOLS container. "shell" names its dialect, for the exit status variable.
+        self.shell = self.config.get("shell", "csh")
+        self.status_var = "$?" if self.shell in ("bash", "sh", "dash", "ksh", "zsh") else "$status"
+        base_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+        self.shell_command = [str(arg).replace("{base_dir}", base_dir) for arg in self.config.get("shell_command") or []] \
+            or ['ssh', '-o', 'BatchMode=yes', self.ssh_host, 'csh']
 
     def connect(self):
         if self.process is not None and self.process.poll() is None:
             return
             
-        logger.info(f"Establishing persistent SSH shell session to: {self.ssh_host}")
+        logger.info(f"Establishing persistent shell session: {' '.join(self.shell_command)}")
         try:
-            # Start the ssh process executing csh on the remote host
+            # Start the shell, by default csh on the remote host over ssh.
             # We merge stderr into stdout (stderr=subprocess.STDOUT) to easily interleave them,
             # which mimics a real terminal and prevents pipe buffer deadlocks.
             self.process = subprocess.Popen(
-                ['ssh', '-o', 'BatchMode=yes', self.ssh_host, 'csh'],
+                self.shell_command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -63,7 +71,7 @@ class RemoteSession:
             
             # Sourcing the CAD environment script on startup
             init_sentinel = "__CSH_INIT_DONE__"
-            init_cmd = f"{self.env_setup_cmd}; echo '{init_sentinel}:'$status\n"
+            init_cmd = f"{self.env_setup_cmd}\necho '{init_sentinel}:'{self.status_var}\n"
             os.write(self.process.stdin.fileno(), init_cmd.encode('utf-8'))
             
             # Read stdout until the initialization is complete with timeout
@@ -119,8 +127,9 @@ class RemoteSession:
         self.connect()
         sentinel = f"__CMD_FINISHED_{os.urandom(4).hex()}__"
         
-        # csh executes command and prints the sentinel with exit status
-        full_cmd = f"{cmd}; echo '{sentinel}:'$status\n"
+        # The shell executes command and prints the sentinel with exit status. The sentinel goes on a line of its
+        # own: appended to the command's last line it would be part of a heredoc's end marker, a comment or 'cmd &'
+        full_cmd = f"{cmd}\necho '{sentinel}:'{self.status_var}\n"
         logger.debug(f"Sending command: {cmd}")
         
         try:
@@ -138,10 +147,13 @@ class RemoteSession:
         stdout_str = "".join(output_lines)
         return exit_code, stdout_str, ""
 
-    def execute_interactive_stream(self, cmd: str, prompt_regex: str = r"(%|>|\$|eldo>)\s*$", timeout: float = 10.0) -> tuple[int, str, str]:
+    def execute_interactive_stream(self, cmd: str, prompt_regex: str = r"(%|>|\$|eldo>)\s*$", timeout: float = 10.0,
+                                   match_anywhere: bool = False) -> tuple[int, str, str]:
         """
         Sends a command to the persistent interactive SSH session and streams stdout in real-time,
         detecting prompt readiness (matching prompt_regex) instantly even without trailing newlines.
+        match_anywhere: match prompt_regex against all output received so far instead of its last line
+        (for a tool whose messages can arrive after its prompt).
         Returns: (exit_status, stdout_string, stderr_string)
         """
         self.connect()
@@ -176,7 +188,11 @@ class RemoteSession:
                 break
             output_buffer += raw.decode('utf-8', errors='replace')
             
-            # Test trailing line against prompt regex
+            # Test trailing line (or, with match_anywhere, the whole output) against prompt regex
+            if match_anywhere:
+                if re.search(prompt_regex, output_buffer):
+                    break
+                continue
             lines = output_buffer.splitlines()
             last_line = lines[-1] if lines else output_buffer
             if re.search(prompt_regex, last_line):
@@ -197,7 +213,7 @@ class RemoteSession:
         sentinel = f"__READ_FINISHED_{os.urandom(4).hex()}__"
         
         # Single-line csh command to prevent parser stalls
-        cmd = f"test -d {quoted_path} && echo '{sentinel}:is_dir' || (base64 {quoted_path}; echo '{sentinel}:'$status)\n"
+        cmd = f"test -d {quoted_path} && echo '{sentinel}:is_dir' || (base64 {quoted_path}; echo '{sentinel}:'{self.status_var})\n"
         
         try:
             os.write(self.process.stdin.fileno(), cmd.encode('utf-8'))
@@ -215,7 +231,7 @@ class RemoteSession:
         # If base64 failed (e.g. status was non-zero like 1 or command not found)
         if result_status != "0":
             cat_sentinel = f"__CAT_FINISHED_{os.urandom(4).hex()}__"
-            cat_cmd = f"cat {quoted_path}; echo '{cat_sentinel}:'$status\n"
+            cat_cmd = f"cat {quoted_path}; echo '{cat_sentinel}:'{self.status_var}\n"
             try:
                 os.write(self.process.stdin.fileno(), cat_cmd.encode('utf-8'))
             except Exception as e:
@@ -273,17 +289,16 @@ class RemoteSession:
                 raise RuntimeError("SSH connection lost while reading stdout stream.")
 
             buf += raw.decode('utf-8', errors='replace')
-            if sentinel in buf:
-                lines = buf.splitlines(keepends=True)
-                output_lines = []
-                for line in lines:
-                    if sentinel in line:
-                        parts = line.strip().split(":")
-                        if len(parts) > 1:
-                            result_status = parts[-1]
-                    else:
-                        output_lines.append(line)
-                return output_lines, result_status
+            at = buf.find(sentinel)
+            # The sentinel line is complete once its newline arrives (before that its status may be cut off)
+            if at >= 0 and "\n" in buf[at:]:
+                end = buf.index("\n", at)
+                status = buf[at + len(sentinel):end].strip().lstrip(":").strip()
+                # Output that does not end in a newline shares the sentinel's line: keep it
+                before, after = buf[:at], buf[end + 1:]
+                if before and after and not before.endswith("\n"):
+                    before += "\n"
+                return (before + after).splitlines(keepends=True), status or result_status
 
     def write_file(self, remote_path: str, content: str, timeout: float = 30.0) -> str:
         """
@@ -297,7 +312,7 @@ class RemoteSession:
         target_path = remote_path.strip()
         quoted_path = f"$HOME{shlex.quote(target_path[1:])}" if target_path.startswith("~") else shlex.quote(target_path)
         
-        cmd = f"echo {shlex.quote(b64_content)} | base64 -d > {quoted_path}; echo '{sentinel}:'$status\n"
+        cmd = f"echo {shlex.quote(b64_content)} | base64 -d > {quoted_path}; echo '{sentinel}:'{self.status_var}\n"
         try:
             os.write(self.process.stdin.fileno(), cmd.encode('utf-8'))
         except Exception as e:
@@ -324,7 +339,7 @@ class RemoteSession:
         target_path = remote_path.strip()
         quoted_path = f"$HOME{shlex.quote(target_path[1:])}" if target_path.startswith("~") else shlex.quote(target_path)
         sentinel = f"__READ_FINISHED_{os.urandom(4).hex()}__"
-        cmd = f"test -d {quoted_path} && echo '{sentinel}:is_dir' || (base64 {quoted_path}; echo '{sentinel}:'$status)\n"
+        cmd = f"test -d {quoted_path} && echo '{sentinel}:is_dir' || (base64 {quoted_path}; echo '{sentinel}:'{self.status_var})\n"
         
         try:
             os.write(self.process.stdin.fileno(), cmd.encode('utf-8'))
@@ -352,7 +367,7 @@ class RemoteSession:
         sentinel = f"__WRITE_FINISHED_{os.urandom(4).hex()}__"
         target_path = remote_path.strip()
         quoted_path = f"$HOME{shlex.quote(target_path[1:])}" if target_path.startswith("~") else shlex.quote(target_path)
-        cmd = f"echo {shlex.quote(b64_content)} | base64 -d > {quoted_path}; echo '{sentinel}:'$status\n"
+        cmd = f"echo {shlex.quote(b64_content)} | base64 -d > {quoted_path}; echo '{sentinel}:'{self.status_var}\n"
         try:
             os.write(self.process.stdin.fileno(), cmd.encode('utf-8'))
         except Exception as e:

@@ -1,4 +1,7 @@
 import os
+import re
+import inspect
+import tempfile
 import sys
 import time
 import json
@@ -8,13 +11,16 @@ import subprocess
 import anyio
 from urllib.parse import urlparse, unquote
 from typing import Any, List, Dict
-from mcp.server.fastmcp import FastMCP, Context
+from mcp.server.fastmcp import FastMCP, Context, Image
 from src.core.ssh_client import RemoteSession
 from src.core.scp_client import SCPClient, validate_remote_path
 from src.core.command_guard import CommandGuard
 from src.clients.virtuoso_client import VirtuosoClient, DEFAULT_WORK_DIR
 from src.clients.eldo_client import EldoClient
 from src.clients.workboard_client import WorkBoardClient
+from src.clients.gui_bridge_client import XschemClient, KlayoutClient
+from src.clients.ngspice_client import NgspiceClient, render_waveforms
+from src.clients.verify_client import VerifyClient
 from src.issue_reporter import IssueReporter
 
 # Get absolute path to base dir (repo root) and setup logs logging folder
@@ -49,14 +55,34 @@ logger.addHandler(stderr_handler)
 
 logger.info(f"EDA_MCP Server logging initialized. Log file: {log_filepath}")
 
-# Initialize FastMCP named EDA_MCP
-mcp = FastMCP("EDA_MCP")
+# The config directory, EDA_MCP_CONFIG_DIR or config/, holds the connection settings of every tool and, in
+# config_server.json, the tools this server offers and its instructions. Without that file: the Virtuoso/Eldo flow.
+config_dir = os.environ.get("EDA_MCP_CONFIG_DIR") or os.path.join(base_dir, "config")
+server_config = {}
+if os.path.exists(os.path.join(config_dir, "config_server.json")):
+    with open(os.path.join(config_dir, "config_server.json"), "r", encoding="utf-8") as f:
+        server_config = json.load(f)
+DEFAULT_TOOLS = ["remote_control", "virtuoso", "eldo", "workboard", "report_issue"]
+enabled_tools = server_config.get("tools") or DEFAULT_TOOLS
+instructions = None
+if server_config.get("instructions_file"):
+    with open(os.path.join(base_dir, server_config["instructions_file"]), "r", encoding="utf-8") as f:
+        instructions = f.read()
+guides_dir = os.path.join(base_dir, server_config.get("guides_dir", "context/designer"))
+logger.info(f"Config directory {config_dir}; tools: {', '.join(enabled_tools)}")
 
-# Get tool-specific config paths inside config/ directory
-config_dir = os.path.join(base_dir, "config")
-remote_control_config = os.path.join(config_dir, "config_remote_control.json")
-virtuoso_config = os.path.join(config_dir, "config_virtuoso.json")
-eldo_config = os.path.join(config_dir, "config_eldo.json")
+# Initialize FastMCP named EDA_MCP
+mcp = FastMCP("EDA_MCP", instructions=instructions)
+
+def _tool_config(tool: str) -> str:
+    """config_<tool>.json of the config directory, else its config.json."""
+    path = os.path.join(config_dir, f"config_{tool}.json")
+    return path if os.path.exists(path) else os.path.join(config_dir, "config.json")
+
+# Get tool-specific config paths inside the config directory
+remote_control_config = _tool_config("remote_control")
+virtuoso_config = _tool_config("virtuoso")
+eldo_config = _tool_config("eldo")
 
 # Dedicated SSH sessions per tool
 remote_session = RemoteSession(config_path=remote_control_config)
@@ -68,6 +94,13 @@ virtuoso_client = VirtuosoClient(session=virtuoso_session)
 virtuoso_standalone_client = VirtuosoClient(session=virtuoso_standalone_session)
 eldo_client = EldoClient(session=eldo_session)
 workboard_client = WorkBoardClient(base_workboard_dir=os.path.join(base_dir, "workboard"))
+
+# The open-source kit of an IIC-OSIC-TOOLS container: xschem and KLayout live through their bridges, ngspice, and
+# the sak scripts for DRC, LVS and PEX, each in a session of its own
+xschem_client = XschemClient(session=RemoteSession(config_path=_tool_config("xschem")))
+klayout_client = KlayoutClient(session=RemoteSession(config_path=_tool_config("klayout")))
+ngspice_client = NgspiceClient(session=RemoteSession(config_path=_tool_config("ngspice")))
+verify_client = VerifyClient(session=RemoteSession(config_path=_tool_config("verify")), klayout=klayout_client)
 command_guard = CommandGuard.from_config(
     config_path=os.path.join(config_dir, "command_guard.json"),
     audit_log_path=os.path.join(logs_dir, "remote_commands_audit.jsonl"),
@@ -95,7 +128,6 @@ def _format_result_summary(res: str, max_len: int = 300) -> str:
         return f"{clean[:max_len]}... [{len(res)} bytes total]"
     return clean
 
-@mcp.tool()
 def remote_control(action: str, command: str = "", path: str = "", content: str = "", timeout: float = 60.0, dry_run: bool = False) -> str:
     """
     Execute shell commands and perform file operations on the remote EDA server.
@@ -160,7 +192,6 @@ def remote_control(action: str, command: str = "", path: str = "", content: str 
         logger.error(f"[TOOL ERROR] remote_control (action={action}) failed in {duration:.2f}s: {e}")
         return f"Error in remote_control tool: {str(e)}"
 
-@mcp.tool()
 def virtuoso(action: str, command: str = "", timeout: float = 30.0) -> str:
     """
     Control and interact with Cadence Virtuoso. Always runs in the Virtuoso session directory (~/Desktop/cmos65).
@@ -204,7 +235,6 @@ def virtuoso(action: str, command: str = "", timeout: float = 30.0) -> str:
         logger.error(f"[TOOL ERROR] virtuoso (action={action}) failed in {duration:.2f}s: {e}")
         return f"Error in virtuoso tool: {str(e)}"
 
-@mcp.tool()
 def eldo(
     action: str = "run_terminal_command",
     command: str = "",
@@ -341,7 +371,6 @@ async def _resolve_workboard_root(workspace_root: str, ctx: Context) -> str:
     workboard_client.set_workspace_root(os.path.join(base_dir, "workboard"), source="server default (EDA_MCP/workboard) - pass workspace_root to use your project")
     return ""
 
-@mcp.tool()
 async def workboard(
     action: str = "status",
     workboard_name: str = "",
@@ -471,7 +500,6 @@ def get_client_agent_name(ctx: Context = None) -> str:
         logger.debug(f"Could not extract clientInfo from MCP context: {e}")
     return "unknown"
 
-@mcp.tool()
 def report_issue(
     title: str,
     body: str = "",
@@ -502,6 +530,251 @@ def report_issue(
         log_file=log_filename,
         cwd=base_dir
     )
+
+def _image_reply(text: str, png: bytes) -> list:
+    """Tool content: the text, and the PNG when there is one."""
+    return [text, Image(data=png, format="png")] if png else [text]
+
+def _gui_tool(tool: str, client, action: str, command: str, file_path: str, width: int, height: int,
+              work_dir: str, timeout: float) -> list:
+    """The shared actions of the live GUI tools (xschem, klayout)."""
+    logger.info(f"[TOOL CALL] {tool}: action={action!r}, command={command!r}, file_path={file_path!r}, timeout={timeout}")
+    start_time = time.time()
+    try:
+        act = action.lower().strip()
+        if act in ("run", "assisted_run", "eval"):
+            res = client.run(command, timeout=timeout) if command.strip() else "Error: 'command' is required when action='run'."
+        elif act == "start":
+            res = client.start(file_path=file_path, timeout=max(timeout, 90.0))
+        elif act in ("open", "load"):
+            res = client.open(file_path, timeout=max(timeout, 60.0)) if file_path.strip() else "Error: 'file_path' is required when action='open'."
+        elif act in ("screenshot", "capture", "image"):
+            text, png = client.screenshot(width=width, height=height, timeout=max(timeout, 60.0))
+            logger.info(f"[TOOL RESULT] {tool} (action={act}) finished in {time.time() - start_time:.2f}s | PNG {len(png)} bytes")
+            return _image_reply(text, png)
+        elif act == "status":
+            res = client.status()
+        elif act in ("stop", "exit", "quit"):
+            res = client.stop()
+        elif act in ("run_terminal_command", "terminal_command", "terminal", "shell", "cmd"):
+            if not command.strip():
+                res = "Error: 'command' is required when action='run_terminal_command'."
+            else:
+                res = _guard_command(tool, command, cwd=(work_dir or "").strip() or client.work_dir) or \
+                    client.run_terminal_command(command, work_dir=work_dir, timeout=timeout)
+        else:
+            res = f"Error: Unknown action '{action}'. Valid actions are 'run', 'start', 'open', 'screenshot', 'status', 'stop', 'run_terminal_command'."
+        logger.info(f"[TOOL RESULT] {tool} (action={act}) finished in {time.time() - start_time:.2f}s | Result: {_format_result_summary(res)}")
+        return [res]
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] {tool} (action={action}) failed in {time.time() - start_time:.2f}s: {e}")
+        return [f"Error in {tool} tool: {str(e)}"]
+
+def xschem(action: str = "status", command: str = "", file_path: str = "", width: int = 1200, height: int = 800,
+           work_dir: str = "", timeout: float = 30.0) -> list:
+    """
+    Control the xschem schematic editor live. Its window is on the user's display; a Tcl bridge inside it runs your
+    script, as SKILL runs in Virtuoso's assisted mode. xschem starts on the first request. Read
+    designer_guide(topic='xschem') before drawing.
+
+    Args:
+        action: 'run' (Tcl script in xschem, with its whole 'xschem ...' command API: instance, wire, set_modify,
+                save, saveas, netlist, getprop, setprop, ...; the reply holds what it printed and 'RESULT: <value>'
+                or 'RESULT: ERROR (...)'), 'start' (opens file_path if given), 'open' (load file_path),
+                'screenshot' (PNG of the current schematic, returned as an image), 'status', 'stop',
+                'run_terminal_command' (shell command in work_dir)
+        command: Tcl script for 'run', shell command for 'run_terminal_command'
+        file_path: schematic or symbol for 'start' and 'open', as a container path (e.g. /foss/designs/amp/amp.sch)
+        width: screenshot width in pixels
+        height: screenshot height in pixels
+        work_dir: directory for 'run_terminal_command' (default: the design directory)
+        timeout: seconds to wait for the reply (default: 30.0)
+    """
+    return _gui_tool("xschem", xschem_client, action, command, file_path, width, height, work_dir, timeout)
+
+def klayout(action: str = "status", command: str = "", file_path: str = "", width: int = 1200, height: int = 800,
+            work_dir: str = "", timeout: float = 30.0) -> list:
+    """
+    Control the KLayout layout editor live, with the PDK's technology and PCell libraries loaded. Its window is on
+    the user's display; a Python bridge inside it runs your code with pya (the namespace persists between
+    requests), as SKILL runs in Virtuoso's assisted mode. KLayout starts on the first request. Read
+    designer_guide(topic='klayout') before drawing.
+
+    Args:
+        action: 'run' (Python in KLayout; the reply holds what it printed and 'RESULT: <repr of the last expression>'
+                or 'RESULT: ERROR (...)' with the traceback), 'start' (opens file_path if given), 'open' (load
+                file_path in a new view), 'screenshot' (PNG of the current view, returned as an image), 'status',
+                'stop', 'run_terminal_command' (shell command in work_dir)
+        command: Python code for 'run', shell command for 'run_terminal_command'
+        file_path: layout (.gds, .gds.gz, .oas) for 'start' and 'open', as a container path
+        width: screenshot width in pixels
+        height: screenshot height in pixels
+        work_dir: directory for 'run_terminal_command' (default: the design directory)
+        timeout: seconds to wait for the reply (default: 30.0)
+    """
+    return _gui_tool("klayout", klayout_client, action, command, file_path, width, height, work_dir, timeout)
+
+def ngspice(
+    action: str = "run_script",
+    command: str = "",
+    file_path: str = "",
+    layout: List[Dict[str, Any]] | None = None,
+    work_dir: str = "",
+    timeout: float = 120.0
+) -> list:
+    """
+    Run the ngspice simulator with the PDK's device models (as the eldo tool runs Eldo). Read
+    designer_guide(topic='ngspice') for the model libraries and corners.
+
+    Args:
+        action: 'run_script' (batch run of the netlist in file_path or command, logged next to it; reports .meas
+                results and errors), 'start_interactive' (ngspice -p REPL, loading the netlist if given; its plot
+                windows show on the user's display), 'run_interactive' (one REPL command: tran, ac, op, alter,
+                print, meas, plot, write, ...), 'stop_interactive', 'visualize_waveforms' (PNG of the .raw file in
+                file_path, returned as an image; the first plot of the file), 'run_terminal_command'
+        command: netlist for 'run_script'/'start_interactive', REPL command for 'run_interactive', or shell command
+                for 'run_terminal_command'
+        file_path: netlist for 'run_script'/'start_interactive', or .raw file for 'visualize_waveforms'
+        layout: for 'visualize_waveforms', the panes: each an object with 'pane_title' (string) and 'signals' (list
+                of trace names, e.g. ["v(out)", "v(in)"]); default: voltages and currents in two panes
+        work_dir: working directory; relative paths resolve in it (default: the design directory)
+        timeout: seconds (default: 120.0)
+    """
+    logger.info(f"[TOOL CALL] ngspice: action={action!r}, command={command!r}, file_path={file_path!r}, layout_panes={len(layout) if layout else 0}, work_dir={work_dir!r}, timeout={timeout}")
+    start_time = time.time()
+    try:
+        act = action.lower().strip()
+        if act in ("visualize_waveforms", "visualize", "plot_waveforms", "plot"):
+            target = file_path.strip() or command.strip()
+            if not target:
+                return ["Error: 'file_path' (the .raw file) is required when action='visualize_waveforms'."]
+            if not target.lower().endswith(".raw"):
+                return [f"Error: 'file_path' must be a SPICE .raw output file (got '{target}')."]
+            for i, pane in enumerate(layout or []):
+                if not isinstance(pane, dict) or "signals" not in pane:
+                    return [f"Error: layout item {i} is invalid; each needs 'signals' (and may have 'pane_title')."]
+            if not target.startswith("/"):
+                target = f"{(work_dir or '').strip() or ngspice_client.work_dir}/{target}"
+            # The ngspice session may hold the REPL, so the file comes through remote_control's session
+            data = remote_session.read_file_bytes(target, timeout=max(timeout, 60.0))
+            with tempfile.NamedTemporaryFile(suffix=".raw", delete=False) as tmp:
+                tmp.write(data)
+            try:
+                png, note = render_waveforms(tmp.name, layout, title=os.path.basename(target))
+            finally:
+                os.unlink(tmp.name)
+            logger.info(f"[TOOL RESULT] ngspice (action={act}) finished in {time.time() - start_time:.2f}s | PNG {len(png)} bytes")
+            return _image_reply(f"Waveforms of {target}\n{note}", png)
+        elif act in ("run_script", "script", "batch", "run"):
+            res = ngspice_client.run_script(file_path.strip() or command.strip(), work_dir=work_dir, timeout=timeout)
+        elif act in ("start_interactive", "start_inter", "start"):
+            res = ngspice_client.start_interactive(file_path.strip() or command.strip(), work_dir=work_dir, timeout=timeout)
+        elif act in ("run_interactive", "run_inter", "interactive", "inter"):
+            res = ngspice_client.run_interactive(command, timeout=timeout)
+        elif act in ("stop_interactive", "stop_inter", "stop", "exit_interactive", "exit"):
+            res = ngspice_client.stop_interactive()
+        elif act in ("run_terminal_command", "terminal_command", "run_terminal", "terminal", "cmd", "shell"):
+            if not command.strip():
+                res = "Error: 'command' argument is required when action='run_terminal_command'."
+            else:
+                res = _guard_command("ngspice", command, cwd=(work_dir or "").strip() or ngspice_client.work_dir) or \
+                    ngspice_client.run_terminal_command(command=command, work_dir=work_dir, timeout=timeout)
+        else:
+            res = f"Error: Unknown action '{action}'. Valid actions are 'run_script', 'start_interactive', 'run_interactive', 'stop_interactive', 'visualize_waveforms', 'run_terminal_command'."
+        logger.info(f"[TOOL RESULT] ngspice (action={act}) finished in {time.time() - start_time:.2f}s | Result: {_format_result_summary(res)}")
+        return [res]
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] ngspice (action={action}) failed in {time.time() - start_time:.2f}s: {e}")
+        return [f"Error in ngspice tool: {str(e)}"]
+
+def verify(
+    action: str,
+    layout: str = "",
+    schematic: str = "",
+    cell: str = "",
+    engine: str = "klayout",
+    level: str = "",
+    mode: int = 2,
+    subckt: str = "",
+    work_dir: str = "",
+    out_dir: str = "",
+    show: bool = False,
+    timeout: float = 900.0
+) -> str:
+    """
+    Physical verification with the kit's sak scripts, the role Calibre plays in the Virtuoso flow. Read
+    designer_guide(topic='verification') for the decks and their levels.
+
+    Args:
+        action: 'drc' (layout; engine 'klayout' (the PDK's sign-off deck), 'magic', 'both' or 'gdscheck'; level
+                'precheck', 'macro' (default) or 'regular'), 'lvs' (layout against schematic, which is an xschem .sch,
+                a SPICE/CDL netlist or Verilog; cell is the top cell; engine 'klayout', 'magic' (Magic+Netgen) or
+                'both'), 'pex' (layout; engine 'magic' or 'kpex'; mode 1 C-decoupled, 2 C-coupled, 3 full RC;
+                subckt names the extracted subcircuit; schematic is the netlist kpex checks its ports against)
+        layout: .gds, .gds.gz or .mag file, relative to work_dir or a container path
+        schematic: for 'lvs' and 'pex' (kpex)
+        cell: top cell for 'lvs'
+        engine: see action
+        level: DRC level, see action
+        mode: PEX mode, see action
+        subckt: PEX subcircuit name (default: the cell name)
+        work_dir: directory the paths are relative to (default: the design directory)
+        out_dir: results directory, relative to work_dir (default: drc_<cell>, lvs_<cell> or pex_<cell>)
+        show: load the DRC markers or the LVS result into the live KLayout window, opening the layout there
+        timeout: seconds (default: 900.0)
+    """
+    logger.info(f"[TOOL CALL] verify: action={action!r}, layout={layout!r}, schematic={schematic!r}, cell={cell!r}, engine={engine!r}, level={level!r}, mode={mode}, show={show}")
+    start_time = time.time()
+    try:
+        act = action.lower().strip()
+        if act in ("drc", "lvs", "pex") and not layout.strip():
+            res = f"Error: 'layout' is required for action='{act}'."
+        elif act == "drc":
+            res = verify_client.drc(layout, engine=engine, level=level, work_dir=work_dir, out_dir=out_dir, show=show, timeout=timeout)
+        elif act == "lvs":
+            res = verify_client.lvs(schematic, layout, cell, engine=engine, work_dir=work_dir, out_dir=out_dir, show=show, timeout=timeout)
+        elif act == "pex":
+            res = verify_client.pex(layout, mode=mode, engine=engine if engine.lower() != "klayout" else "magic",
+                                    subckt=subckt, schematic=schematic, work_dir=work_dir, out_dir=out_dir, timeout=timeout)
+        else:
+            res = f"Error: Unknown action '{action}'. Valid actions are 'drc', 'lvs', 'pex'."
+        logger.info(f"[TOOL RESULT] verify (action={act}) finished in {time.time() - start_time:.2f}s | Result: {_format_result_summary(res)}")
+        return res
+    except Exception as e:
+        logger.error(f"[TOOL ERROR] verify (action={action}) failed in {time.time() - start_time:.2f}s: {e}")
+        return f"Error in verify tool: {str(e)}"
+
+def designer_guide(topic: str = "") -> str:
+    """
+    The designer guides of this kit: how to draw schematics in xschem and layouts in KLayout through this server,
+    simulate with the PDK's models, and verify. Without a topic: the index, which lists the topics.
+
+    Args:
+        topic: guide name from the index (e.g. 'xschem', 'klayout', 'ngspice', 'verification', 'devices')
+    """
+    name = re.sub(r"[^a-z0-9_]", "", topic.strip().lower().replace("-", "_").replace(" ", "_").removesuffix(".md")) or "readme"
+    files = {f[:-3].lower(): f for f in sorted(os.listdir(guides_dir)) if f.endswith(".md")} if os.path.isdir(guides_dir) else {}
+    if name not in files:
+        return f"No guide '{topic}'. Topics: {', '.join(k for k in files if k != 'readme')}."
+    with open(os.path.join(guides_dir, files[name]), "r", encoding="utf-8") as f:
+        return f.read()
+
+# The tools config_server.json names (default: the Virtuoso/Eldo flow). The live GUI and ngspice tools return
+# images besides text, so they have no structured output.
+TOOLS = {
+    "remote_control": remote_control, "virtuoso": virtuoso, "eldo": eldo, "workboard": workboard,
+    "report_issue": report_issue, "xschem": xschem, "klayout": klayout, "ngspice": ngspice, "verify": verify,
+    "designer_guide": designer_guide,
+}
+for _name in enabled_tools:
+    if _name not in TOOLS:
+        raise ValueError(f"config_server.json names an unknown tool '{_name}' (known: {', '.join(TOOLS)})")
+    # Docstrings without their source indentation
+    _description = inspect.cleandoc(TOOLS[_name].__doc__ or "")
+    if _name == "remote_control":
+        _description = _description.replace(
+            "(default ~/Desktop/cmos65, ~/Desktop/eldo, /tmp)", f"({', '.join(command_guard.allowed_dirs)})")
+    mcp.tool(description=_description, structured_output=False if _name in ("xschem", "klayout", "ngspice") else None)(TOOLS[_name])
 
 if __name__ == "__main__":
     # Start the server on stdio transport (default)

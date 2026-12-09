@@ -1,0 +1,5 @@
+{
+  "tools": ["remote_control", "xschem", "klayout", "ngspice", "verify", "designer_guide"],
+  "instructions_file": "config/iic_osic/instructions.md",
+  "guides_dir": "context/designer/iic_osic"
+}
