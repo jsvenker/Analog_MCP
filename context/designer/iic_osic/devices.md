@@ -54,7 +54,7 @@ Models: `cornerHBT.lib` (`hbt_typ`, `hbt_bcs`, `hbt_wcs`).
 |---|---|---|---|---|
 | Substrate tie | `ptap1` | P M | `ptap1` (`w`, `l` 0.78 µm) | ties the p substrate to the ground net: near every NMOS (DRC `LU.b`) |
 | N-well tie | `ntap1` | P M | `ntap1` | ties an N-well to the supply net; each brings an nBuLay square, and two of them need 1.5 µm between those (DRC `NBL.b`) |
-| Guard ring | | | `guard_ring` (`type`, `w`, `h`) | `type="psub"`: a p+ ring to the ground net, which LVS reads as a substrate tie, around NMOS devices in place of `ptap1`s (`nwell` fills its inside with N-well). `w`, `h`: outer size, centred on the cell's origin; the ring is 0.3 µm wide, its contacts step 0.34 µm in from each corner and are mirror-symmetric when `w` − 0.3 µm is a multiple of 0.34 µm (tested) |
+| Guard ring | | | `guard_ring` (`type`, `w`, `h`) | `type="psub"`: a p+ ring to the ground net, which LVS reads as a substrate tie, around NMOS devices in place of `ptap1`s. `type="nwell"`: an n+ ring to the supply net that fills its inside with N-well (and nBuLay), around PMOS devices in place of `ntap1`s; its side can be the supply rail. `w`, `h`: outer size, centred on the cell's origin; the ring is 0.3 µm wide, its contacts step 0.34 µm in from each corner and are mirror-symmetric when `w` − 0.3 µm is a multiple of 0.34 µm. Both tested together on one cell, 0.9 µm apart: DRC and LVS clean |
 | Isolation box | `isolbox` | | `isolbox` | |
 | Antenna diodes | `dantenna`, `dpantenna` | d0 d1 | `dantenna`, `dpantenna` | |
 | ESD | `diodevdd_2kv`, `diodevdd_4kv`, `diodevss_2kv`, `diodevss_4kv`, `nmoscl_2`, `nmoscl_4` | | `esd` | |
