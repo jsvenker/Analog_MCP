@@ -114,14 +114,24 @@ pair and the tail above VSS), its symmetry axis vertical:
 ## Compact layout
 
 Placement serves the routing, and the routing runs over the transistors (execution contract, rule 13). Tested on a
-42-transistor gain-boosted folded-cascode OTA (84 fingers in 6 rows): rows set apart for routing channels, then the
-same rows packed to the front-end rules with Metal3 and Metal4 over them. Its area fell from 1801 to 612 µm², its
-fold nodes' wiring from 9.7 to 7.2 fF and its tail's from 7.3 to 3.6 fF, and its post-layout UGF rose from 343 to
-355 MHz.
+42-transistor gain-boosted folded-cascode OTA in 6 rows: rows set apart for routing channels (1801 µm², post-layout
+UGF 343 MHz), the same rows packed to the front-end rules with Metal3 and Metal4 over them (612 µm², 355 MHz, its
+fold nodes' wiring from 9.7 to 7.2 fF), then each row's fingering balanced and Metal5 added (444 µm², 363 MHz with
+the input pair widened from 5.5 to 6.3 µm, which keeps 2% of GBW margin at SS, 85 °C).
 
 - Order the rows by the signal path, each pole-setting node in adjacent rows: on that OTA the fold nodes join the
-  PMOS sources, the PMOS cascodes and the NMOS input cascodes, the mirror node the PMOS and NMOS cascodes and the
-  mirror.
+  PMOS sources, the PMOS cascodes and the NMOS input cascodes, the mirror node the PMOS and NMOS cascodes, the input
+  pair's drains the input cascodes. With the pair one row further from its cascodes, its drains' wires were 2.5 to
+  3.2 µm longer and the phase margin 1° lower.
+- The cell is as wide as its widest row and as tall as its rows with their gate bars and levels: choose each
+  device's finger count (W and L fixed) so that the rows come out about equally wide and a row's devices about
+  equally tall, since a short device beside a tall one leaves the difference empty. On the OTA the input pair went
+  from 4 fingers of 2.75 µm to 20 of 0.55 µm and the PMOS sources from 8 × 3.75 to 12 × 2.5 µm. A mirror-symmetric
+  common-centroid pair needs an even finger count per device (2 + 2 or 10 + 10, not 5 + 5).
+- Fingering changes the device: the models scale with the finger width, so the same W in other fingers is another
+  device. Put the layout's `ng` into the schematic and simulate it again. On the OTA the tail as 8 × 1.0 µm (its
+  reference diode's finger width) instead of 4 × 2.0 µm carried 37.4 instead of 40.3 µA and cost 18 MHz of UGF,
+  until its W went from 8.0 to 8.56 µm.
 - Units in a row: facing strips of neighbouring units 0.51 µm apart (Activ 0.21 µm), 0.55 µm + `l` beside a dummy
   gate (`Gat.d`). Fingers of equal `w` and `l` whose facing strips share a net abut and share the strip.
 - Gate bars 0.3 µm tall, 0.36 µm from their row's diffusion (0.18 µm clear of the other gates' end caps), facing
@@ -134,12 +144,16 @@ fold nodes' wiring from 9.7 to 7.2 fF and its tail's from 7.3 to 3.6 fF, and its
   ring's facing sides 0.9 µm apart, centre to centre (the n-well ring's NWell reaches 0.35 µm outside it and stays
   0.24 µm from p+ Activ, `NW.f`, which only level `regular` checks).
 - Routing: Metal2 only vertical, over a strip and inside its row; Metal3 horizontal on levels 0.42 µm apart over the
-  rows and over the gate bars, a gate's landing on its bar's level; Metal4 vertical on a 0.5 µm grid. Before
-  routing, keep one landing per bar for its own net: nets routed first along a bar's level can cover them all.
+  rows and over the gate bars, a gate's landing on its bar's level; Metal4 vertical on a 0.5 µm grid; Metal5 on the
+  Metal3 levels where Metal3 is taken. Before routing, keep one landing per bar for its own net: nets routed first
+  along a bar's level can cover them all. A row short of levels shows as a terminal left with no free landing: give
+  that row the extra level. Moving the sensitive nets' runs from Metal3 to Metal5, at the same lengths, cost the OTA
+  0.7° of phase margin.
 - Minimum areas (`M1.d` 0.09 µm², `M2.d` to `M5.d` 0.144 µm², only at level `regular`): a via stack's pads alone
   fail them. Gate taps: Metal1 0.45 × 0.21 µm and Metal2 0.72 × 0.2 µm, along the bar; Metal2 drops at least 0.5
   µm long at 0.29 µm; a Metal3 landing covers a whole 0.5 µm column interval; a dogbone strip (`w` under 0.3 µm)
-  a Metal1 pad of 0.29 × 0.4 µm.
+  a Metal1 pad of 0.29 × 0.4 µm; a route that steps from Metal3 to Metal5 at one node a Metal4 pad of 0.29 × 0.5 µm
+  toward a level no other net uses in that column.
 - A finger's width must be a multiple of 10 nm: the PCell centres its contacts on `w`/2, and at `w="1.375u"` they
   land off the 5 nm grid and bar contacts appear (`CntB`).
 

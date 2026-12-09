@@ -48,10 +48,12 @@ sizing, analyses and measurements from the user's objective.
     over no transistor, and check the symmetry before they go in (guide `klayout`, "Pins").
 13. **Routing first, devices packed, routing over the actives.** Plan the routing before placing anything: which
     nets set the cell's poles (an amplifier's fold and mirror nodes, its output) and a row order that joins each of
-    them in adjacent rows. Then place the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell)
-    allow: closer than legal first, then back off until front-end DRC passes. Only then route, over the transistors:
-    Metal2 down to the strips, Metal3 and Metal4 across the rows. Rows move apart only where a net does not fit, not
-    to make room for routing channels (guide `klayout`, "Compact layout").
+    them in adjacent rows. Choose each device's finger count so that the rows come out about equally wide and a
+    row's devices about equally tall, and put that `ng` into the schematic: fingering changes a device. Then place
+    the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell) allow: closer than legal first,
+    then back off until front-end DRC passes. Only then route, over the transistors: Metal2 down to the strips,
+    Metal3 and Metal5 across the rows, Metal4 between them. Rows move apart only where a net does not fit, not to
+    make room for routing channels (guide `klayout`, "Compact layout").
 
 ## Guides
 
