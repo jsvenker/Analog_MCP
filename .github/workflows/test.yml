@@ -53,3 +53,8 @@ jobs:
       run: |
         python -m unittest discover -s tests -p "test_workboard_hardening.py"
         python -m unittest discover -s tests -p "test_workboard_concurrency.py"
+
+    - name: Run iic_osic Profile Tests (shell transport, ngspice, GUI bridges, verify)
+      run: |
+        sudo apt-get update && sudo apt-get install -y tcl
+        python -m unittest discover -s tests -p "test_iic_osic.py"

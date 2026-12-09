@@ -1,4 +1,5 @@
 import os
+import posixpath
 import re
 import inspect
 import tempfile
@@ -12,7 +13,7 @@ import anyio
 from urllib.parse import urlparse, unquote
 from typing import Any, List, Dict
 from mcp.server.fastmcp import FastMCP, Context, Image
-from src.core.ssh_client import RemoteSession
+from src.core.ssh_client import RemoteSession, resolve_dir, shell_path
 from src.core.scp_client import SCPClient, validate_remote_path
 from src.core.command_guard import CommandGuard
 from src.clients.virtuoso_client import VirtuosoClient, DEFAULT_WORK_DIR
@@ -32,8 +33,27 @@ os.makedirs(logs_dir, exist_ok=True)
 session_timestamp = time.strftime("%Y%m%d_%H%M%S")
 log_filename = f"eda_mcp_{session_timestamp}_{os.getpid()}.log"
 log_filepath = os.path.join(logs_dir, log_filename)
-# A client such as omp may start a server per session: keep the newest 100 logs (their names sort by time)
+
+
+def _server_alive(log_name: str) -> bool:
+    """Whether the server that writes a log (its PID ends the name) still runs."""
+    pid = log_name[:-len(".log")].rsplit("_", 1)[-1]
+    if not pid.isdigit():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+# A client such as omp may start a server per session: keep the newest 100 logs (their names sort by time), and the
+# logs of servers that still run
 for _old_log in sorted(f for f in os.listdir(logs_dir) if f.startswith("eda_mcp_") and f.endswith(".log"))[:-99]:
+    if _server_alive(_old_log):
+        continue
     try:
         os.remove(os.path.join(logs_dir, _old_log))
     except OSError:
@@ -63,7 +83,11 @@ logger.info(f"EDA_MCP Server logging initialized. Log file: {log_filepath}")
 
 # The config directory, EDA_MCP_CONFIG_DIR or config/, holds the connection settings of every tool and, in
 # config_server.json, the tools this server offers and its instructions. Without that file: the Virtuoso/Eldo flow.
-config_dir = os.environ.get("EDA_MCP_CONFIG_DIR") or os.path.join(base_dir, "config")
+# A relative EDA_MCP_CONFIG_DIR is the repository's, as instructions_file and guides_dir are; one that does not exist
+# stops the server rather than leave it on the Virtuoso/Eldo flow of config/
+config_dir = os.path.join(base_dir, os.environ.get("EDA_MCP_CONFIG_DIR") or "config")
+if not os.path.isdir(config_dir):
+    raise FileNotFoundError(f"EDA_MCP_CONFIG_DIR: no directory {config_dir}")
 server_config = {}
 if os.path.exists(os.path.join(config_dir, "config_server.json")):
     with open(os.path.join(config_dir, "config_server.json"), "r", encoding="utf-8") as f:
@@ -537,6 +561,9 @@ def report_issue(
         cwd=base_dir
     )
 
+# The largest .raw file visualize_waveforms copies out of the container (as base64 through a shell session) and plots
+MAX_RAW_BYTES = 100_000_000
+
 def _image_reply(text: str, png: bytes) -> list:
     """Tool content: the text, and the PNG when there is one."""
     return [text, Image(data=png, format="png")] if png else [text]
@@ -566,7 +593,7 @@ def _gui_tool(tool: str, client, action: str, command: str, file_path: str, widt
             if not command.strip():
                 res = "Error: 'command' is required when action='run_terminal_command'."
             else:
-                res = _guard_command(tool, command, cwd=(work_dir or "").strip() or client.work_dir) or \
+                res = _guard_command(tool, command, cwd=resolve_dir(work_dir, client.work_dir)) or \
                     client.run_terminal_command(command, work_dir=work_dir, timeout=timeout)
         else:
             res = f"Error: Unknown action '{action}'. Valid actions are 'run', 'start', 'open', 'screenshot', 'status', 'stop', 'run_terminal_command'."
@@ -637,12 +664,12 @@ def ngspice(
                 results and errors), 'start_interactive' (ngspice -p REPL, loading the netlist if given; its plot
                 windows show on the user's display), 'run_interactive' (one REPL command: tran, ac, op, alter,
                 print, meas, plot, write, ...), 'stop_interactive', 'visualize_waveforms' (PNG of the .raw file in
-                file_path, returned as an image; the first plot of the file), 'run_terminal_command'
+                file_path, returned as an image; its first plot of more than one point), 'run_terminal_command'
         command: netlist for 'run_script'/'start_interactive', REPL command for 'run_interactive', or shell command
                 for 'run_terminal_command'
         file_path: netlist for 'run_script'/'start_interactive', or .raw file for 'visualize_waveforms'
         layout: for 'visualize_waveforms', the panes: each an object with 'pane_title' (string) and 'signals' (list
-                of trace names, e.g. ["v(out)", "v(in)"]); default: voltages and currents in two panes
+                of trace names, e.g. ["v(out)", "v(in)"]); default: the voltages, then the currents, 8 to a pane
         work_dir: working directory; relative paths resolve in it (default: the design directory)
         timeout: seconds (default: 120.0)
     """
@@ -657,11 +684,21 @@ def ngspice(
             if not target.lower().endswith(".raw"):
                 return [f"Error: 'file_path' must be a SPICE .raw output file (got '{target}')."]
             for i, pane in enumerate(layout or []):
-                if not isinstance(pane, dict) or "signals" not in pane:
-                    return [f"Error: layout item {i} is invalid; each needs 'signals' (and may have 'pane_title')."]
-            if not target.startswith("/"):
-                target = f"{(work_dir or '').strip() or ngspice_client.work_dir}/{target}"
-            # The ngspice session may hold the REPL, so the file comes through remote_control's session
+                signals = pane.get("signals") if isinstance(pane, dict) else None
+                if not isinstance(signals, list) or not all(isinstance(s, str) for s in signals):
+                    return [f"Error: layout item {i} is invalid; each needs 'signals', a list of trace names (and may "
+                            f"have 'pane_title')."]
+            if not target.startswith(("/", "~")):
+                target = posixpath.join(resolve_dir(work_dir, ngspice_client.work_dir), target)
+            # The ngspice session may hold the REPL, so the file comes through remote_control's session, as base64:
+            # a missing file would decode the error into garbage, and a huge one would take minutes and the memory
+            code, size, _ = remote_session.execute_command(f"stat -c %s {shell_path(target)}")
+            if code != 0 or not size.strip().isdigit():
+                return [f"Error: no file {target}."]
+            if int(size) > MAX_RAW_BYTES:
+                return [f"Error: {target} has {int(size) / 1e6:.0f} MB, more than the {MAX_RAW_BYTES / 1e6:.0f} MB "
+                        f"this tool plots. Save only the vectors to plot (ngspice: save v(out) v(in) before the "
+                        f"analysis, or write file.raw v(out) v(in))."]
             data = remote_session.read_file_bytes(target, timeout=max(timeout, 60.0))
             with tempfile.NamedTemporaryFile(suffix=".raw", delete=False) as tmp:
                 tmp.write(data)
@@ -683,7 +720,7 @@ def ngspice(
             if not command.strip():
                 res = "Error: 'command' argument is required when action='run_terminal_command'."
             else:
-                res = _guard_command("ngspice", command, cwd=(work_dir or "").strip() or ngspice_client.work_dir) or \
+                res = _guard_command("ngspice", command, cwd=resolve_dir(work_dir, ngspice_client.work_dir)) or \
                     ngspice_client.run_terminal_command(command=command, work_dir=work_dir, timeout=timeout)
         else:
             res = f"Error: Unknown action '{action}'. Valid actions are 'run_script', 'start_interactive', 'run_interactive', 'stop_interactive', 'visualize_waveforms', 'run_terminal_command'."

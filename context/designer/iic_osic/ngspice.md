@@ -45,9 +45,10 @@ the netlist xschem writes is the deck.
 
 `ngspice(action='visualize_waveforms', file_path=<.raw>, layout=[{"pane_title": "Transfer", "signals":
 ["v(out)", "v(in)"]}, {"pane_title": "Supply", "signals": ["i(vdd)"]}])` draws each pane as a subplot and returns the
-image; without `layout`, every trace, a few per pane. The reply lists the file's traces. AC results plot in dB over
-a log frequency axis; a DC sweep's x axis is its sweep variable. Trace names are lower case: `v(<net>)`,
-`i(<source>)`.
+image; without `layout`, the voltages, then the currents, 8 to a pane (6 panes at most). A file with several plots
+(an operating point first, say) is drawn from its first plot of more than one point. The reply names the plot, the x
+axis and the file's traces. AC results plot in dB over a log frequency axis; a DC sweep's x axis is its sweep
+variable. Trace names are lower case: `v(<net>)`, `i(<source>)`.
 
 ## Interactive
 
@@ -59,7 +60,11 @@ a log frequency axis; a DC sweep's x axis is its sweep variable. Trace names are
 - `plot v(out)` opens ngspice's plot window on the user's display; for an image you can see, `write` a raw file
   and use `visualize_waveforms`.
 - One session at a time, and `run_script` needs it stopped first.
-- A command still running at its `timeout` returns what it has printed; the rest comes with the next command.
+- A command still running at its `timeout` returns what it has printed; the rest comes with the next command. A
+  command sent while ngspice is busy waits behind the running one.
+- `quit` ends the session: send it alone (or use `stop_interactive`), never among other lines.
+- If ngspice exits or crashes, the command that was running reports it; later commands are refused, never sent to
+  the shell. `start_interactive` starts a new session.
 
 ## Post-layout
 

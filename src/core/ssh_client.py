@@ -1,3 +1,5 @@
+import codecs
+import posixpath
 import re
 import time
 import os
@@ -11,6 +13,25 @@ import tempfile
 from typing import Tuple, List, Optional
 
 logger = logging.getLogger("eda_mcp.ssh_client")
+
+
+def shell_path(path: str) -> str:
+    """A remote path as one shell word, a leading ~ still expanded."""
+    if path == "~" or path.startswith("~/"):
+        return '"$HOME"' + shlex.quote(path[1:]) if len(path) > 1 else '"$HOME"'
+    return shlex.quote(path)
+
+
+def resolve_dir(work_dir: str, default: str) -> str:
+    """The directory a tool works in: default when work_dir is empty, work_dir when absolute (or under ~), else
+    work_dir under default. Never relative: a session keeps its last cd, and a relative directory taken from there
+    would move one level deeper on every call."""
+    target = (work_dir or "").strip()
+    if not target:
+        return default
+    if target.startswith(("/", "~")):
+        return target
+    return posixpath.normpath(posixpath.join(default, target))
 
 class RemoteSession:
     def __init__(self, config_path="config/config.json"):
@@ -47,7 +68,10 @@ class RemoteSession:
         # reading commands from stdin ("shell_command", where {base_dir} stands for the repository root), such
         # as bash in a local IIC-OSIC-TOOLS container. "shell" names its dialect, for the exit status variable.
         self.shell = self.config.get("shell", "csh")
-        self.status_var = "$?" if self.shell in ("bash", "sh", "dash", "ksh", "zsh") else "$status"
+        self.posix_shell = os.path.basename(self.shell) in ("bash", "sh", "dash", "ksh", "zsh")
+        self.status_var = "$?" if self.posix_shell else "$status"
+        # Seconds the shell may take to start: the iic_osic profile's may first have to make its container
+        self.init_timeout = float(self.config.get("init_timeout", 30))
         base_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
         self.shell_command = [str(arg).replace("{base_dir}", base_dir) for arg in self.config.get("shell_command") or []] \
             or ['ssh', '-o', 'BatchMode=yes', self.ssh_host, 'csh']
@@ -72,28 +96,39 @@ class RemoteSession:
             # Sourcing the CAD environment script on startup
             init_sentinel = "__CSH_INIT_DONE__"
             init_cmd = f"{self.env_setup_cmd}\necho '{init_sentinel}:'{self.status_var}\n"
-            os.write(self.process.stdin.fileno(), init_cmd.encode('utf-8'))
+            try:
+                os.write(self.process.stdin.fileno(), init_cmd.encode('utf-8'))
+            except OSError as e:
+                # The shell ended at once: what it printed says why
+                try:
+                    early = (self.process.communicate(timeout=5)[0] or b"").decode("utf-8", "replace")
+                except Exception:
+                    early = ""
+                raise RuntimeError(f"The shell ended at start ({e}). Output: {early[-800:].strip()}")
+            # The whole sentinel line: a rest of it left in the pipe would open the first command's output
+            init_done = re.compile(re.escape(init_sentinel) + r":\S*[ \t]*\r?\n")
+            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
             
             # Read stdout until the initialization is complete with timeout
             start_time = time.time()
-            init_timeout = 30.0
+            init_timeout = self.init_timeout
             init_buf = ""
             while True:
                 elapsed = time.time() - start_time
                 if elapsed > init_timeout:
-                    raise TimeoutError(f"SSH initialization timed out after {init_timeout}s.")
+                    raise TimeoutError(f"SSH initialization timed out after {init_timeout}s. Output: {init_buf[-800:].strip()}")
                 
                 r, _, _ = select.select([self.process.stdout], [], [], 1.0)
                 if not r:
                     if self.process.poll() is not None:
-                        raise RuntimeError("SSH process terminated during initialization.")
+                        raise RuntimeError(f"SSH process terminated during initialization. Output: {init_buf[-800:].strip()}")
                     continue
 
-                raw = os.read(self.process.stdout.fileno(), 4096)
+                raw = os.read(self.process.stdout.fileno(), 65536)
                 if not raw:
-                    raise RuntimeError("SSH connection lost during shell initialization.")
-                init_buf += raw.decode('utf-8', errors='replace')
-                if init_sentinel in init_buf:
+                    raise RuntimeError(f"SSH connection lost during shell initialization. Output: {init_buf[-800:].strip()}")
+                init_buf += decoder.decode(raw)
+                if init_done.search(init_buf):
                     break
                     
             logger.info("Persistent SSH shell session established and sourced successfully.")
@@ -128,9 +163,13 @@ class RemoteSession:
         sentinel = f"__CMD_FINISHED_{os.urandom(4).hex()}__"
         
         # The shell executes command and prints the sentinel with exit status. The sentinel goes on a line of its
-        # own: appended to the command's last line it would be part of a heredoc's end marker, a comment or 'cmd &'
-        full_cmd = f"{cmd}\necho '{sentinel}:'{self.status_var}\n"
-        logger.debug(f"Sending command: {cmd}")
+        # own: appended to the command's last line it would be part of a heredoc's end marker, a comment or 'cmd &'.
+        # A POSIX shell runs the command with its input from /dev/null: a command that reads input (cat, read)
+        # would otherwise eat the sentinel's echo, and the commands sent after it
+        if self.posix_shell:
+            full_cmd = f"{{\n{cmd if cmd.strip() else ':'}\n}} < /dev/null\necho '{sentinel}:'$?\n"
+        else:
+            full_cmd = f"{cmd}\necho '{sentinel}:'{self.status_var}\n"
         
         try:
             os.write(self.process.stdin.fileno(), full_cmd.encode('utf-8'))
@@ -166,6 +205,8 @@ class RemoteSession:
             raise RuntimeError(f"Failed to write interactive command to SSH session: {e}")
         
         output_buffer = ""
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        prompt = re.compile(prompt_regex)
         start_time = time.time()
         
         while True:
@@ -182,23 +223,46 @@ class RemoteSession:
                     raise RuntimeError("SSH process terminated unexpectedly during interactive stream.")
                 continue
 
-            raw = os.read(self.process.stdout.fileno(), 4096)
+            raw = os.read(self.process.stdout.fileno(), 65536)
             if not raw:
                 self.close()
                 break
-            output_buffer += raw.decode('utf-8', errors='replace')
-            
-            # Test trailing line (or, with match_anywhere, the whole output) against prompt regex
+            previous = len(output_buffer)
+            output_buffer += decoder.decode(raw)
+
+            # Test trailing line (or, with match_anywhere, the output from shortly before the new text) against
+            # prompt regex. Both look back at most 4 KB, longer than a prompt, so that a large output is not scanned
+            # again and again; search(pos) keeps ^ for the real starts of lines
             if match_anywhere:
-                if re.search(prompt_regex, output_buffer):
+                if prompt.search(output_buffer, max(0, previous - 4096)):
                     break
                 continue
-            lines = output_buffer.splitlines()
-            last_line = lines[-1] if lines else output_buffer
-            if re.search(prompt_regex, last_line):
+            lines = output_buffer[-4096:].splitlines()
+            last_line = lines[-1] if lines else output_buffer[-4096:]
+            if prompt.search(last_line):
                 break
                 
         return 0, output_buffer, ""
+
+    def read_available(self, wait: float = 0.0) -> str:
+        """Output nobody has read yet, such as what a command printed after an earlier read gave up, read for at most
+        wait seconds. Sends nothing, and never starts a shell."""
+        if self.process is None or self.process.poll() is not None:
+            return ""
+        fd = self.process.stdout.fileno()
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        parts, size = [], 0
+        deadline = time.time() + wait
+        # Past the deadline, what is already in the pipe is still read (select waits 0 then), up to 16 MB
+        while size < 1 << 24:
+            ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.time()))
+            raw = os.read(fd, 65536) if ready else b""
+            if not raw:
+                break
+            size += len(raw)
+            parts.append(decoder.decode(raw))
+        parts.append(decoder.decode(b"", final=True))
+        return "".join(parts)
 
     def read_file(self, remote_path: str, timeout: float = 60.0) -> str:
         """
@@ -269,7 +333,10 @@ class RemoteSession:
         """
         start_time = time.time()
         buf = ""
-        result_status = "0"
+        # Only the line echo prints ends the read (sentinel, ':', a status), never the command text quoting it
+        done = re.compile(re.escape(sentinel) + r":(-?\d+|is_dir)[ \t]*\r?\n")
+        # A character split across two reads decodes whole
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
         while True:
             if time.time() - start_time > timeout:
@@ -283,22 +350,22 @@ class RemoteSession:
                     raise RuntimeError("SSH process terminated unexpectedly.")
                 continue
 
-            raw = os.read(self.process.stdout.fileno(), 4096)
+            raw = os.read(self.process.stdout.fileno(), 65536)
             if not raw:
                 self.close()
                 raise RuntimeError("SSH connection lost while reading stdout stream.")
 
-            buf += raw.decode('utf-8', errors='replace')
-            at = buf.find(sentinel)
-            # The sentinel line is complete once its newline arrives (before that its status may be cut off)
-            if at >= 0 and "\n" in buf[at:]:
-                end = buf.index("\n", at)
-                status = buf[at + len(sentinel):end].strip().lstrip(":").strip()
+            # Searched only where the new output can complete the sentinel's line, so that a large output is not
+            # scanned again and again
+            scan_from = max(0, len(buf) - len(sentinel) - 64)
+            buf += decoder.decode(raw)
+            found = done.search(buf, scan_from)
+            if found:
                 # Output that does not end in a newline shares the sentinel's line: keep it
-                before, after = buf[:at], buf[end + 1:]
+                before, after = buf[:found.start()], buf[found.end():]
                 if before and after and not before.endswith("\n"):
                     before += "\n"
-                return (before + after).splitlines(keepends=True), status or result_status
+                return (before + after).splitlines(keepends=True), found.group(1)
 
     def write_file(self, remote_path: str, content: str, timeout: float = 30.0) -> str:
         """

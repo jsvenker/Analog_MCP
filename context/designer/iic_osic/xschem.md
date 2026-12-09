@@ -6,9 +6,10 @@ prints with `puts` comes back, then `RESULT: <value of its last command>`. The i
 variables you define stay for later requests.
 
 Actions: `start` (opens `file_path` if given), `open` (loads `file_path`; refused while the open schematic has
-unsaved changes), `status` (schematic, modified, netlist_dir, instances), `screenshot` (PNG of the schematic, as an
-image), `stop` (closes xschem: unsaved changes are lost), `run_terminal_command` (shell command in the design
-folder).
+unsaved changes, and for a file that does not exist: a new schematic is `xschem clear force`, then `xschem saveas
+<path>`), `status` (schematic, modified, netlist_dir, instances), `screenshot` (PNG of the schematic, as an image; a
+selection stays selected), `stop` (closes xschem: unsaved changes are lost), `run_terminal_command` (shell command
+in the design folder).
 
 ## Drawing a schematic
 

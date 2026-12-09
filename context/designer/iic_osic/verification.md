@@ -31,8 +31,8 @@ lines and names its log.
 - The reply: `match` or `MISMATCH`, devices and nets on each side, the unmatched nets, devices and pins.
 - Do not name the cell like a PDK library cell (`sg13g2_*`): the netlist is read with IHP's standard-cell library,
   and a second definition stops KLayout's run.
-- A device parameter that differs (W, L) shows only as unmatched nets around the device. The cross-reference names
-  it; run in the klayout tool (tested):
+- A device parameter that differs (W, L), or a wrong connection, shows only as unmatched nets around the device when
+  the device counts agree. The cross-reference names the devices; run in the klayout tool (tested):
 
 ```python
 db = pya.LayoutVsSchematic()
@@ -51,8 +51,9 @@ def describe(dev):
 
 ## PEX
 
-`verify(action='pex', layout='<cell>.gds', cell='<cell>', engine='magic', mode=1)`
+`verify(action='pex', layout='<cell>.gds', engine='magic', mode=1)`
 
+- The cell is the layout file's name: sak-pex.sh takes it from there, so name the file after its top cell.
 - `engine`: `magic` or `kpex` (KLayout-PEX). For `kpex`, `schematic` (a SPICE or CDL netlist) is what it checks
   the devices and ports against, and it takes the port order from it.
 - `mode`: 1 capacitances to ground, 2 coupling capacitances, 3 full RC.

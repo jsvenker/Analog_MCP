@@ -45,17 +45,22 @@ How it works:
 - `config_server.json` in the config directory chooses the tools and the instructions; `config.json` gives the
   shell (`shell_command` runs `server_side/iic_osic/container_shell.sh`, bash in the container, in place of csh over
   ssh); `command_guard.json` names the directories where destructive commands may act.
-- `container_shell.sh` runs each tool's persistent shell in a session of its own inside the container, and ends
-  that session when the server goes away: an ngspice REPL would otherwise keep running.
-- `server_side/xschem/mcp_bridge.tcl` and `server_side/klayout/mcp_bridge.py` read requests from a FIFO in the
-  editor's event loop and write each reply to a file, as the Virtuoso FIFO bridge does.
-- Tests: `tests/test_iic_osic.py` (the transport on bash, the ngspice REPL against a fake ngspice, measurements,
-  waveforms, the guard's options, the profile's tools and guides).
+- `container_shell.sh` starts the container when needed and runs each tool's persistent shell through
+  `session_relay.sh`, in a session of its own inside the container, which ends when the server goes away: an ngspice
+  REPL would otherwise keep running.
+- `server_side/xschem/mcp_bridge.tcl` and `server_side/klayout/mcp_bridge.py` run in the editor's event loop: they
+  read the ids of requests from a FIFO, run each request's script (`<id>.req`) and write its reply to a file, as the
+  Virtuoso FIFO bridge does. Requests wait while a dialog of the user's is open.
+- Tests: `tests/test_iic_osic.py` (the transport on bash, the session relay, the ngspice REPL against a fake
+  ngspice, both bridges against stand-ins, measurements, waveforms, the verify summaries, the guard's options, the
+  profile's tools and guides).
 
 Changes to shared code, which serve the default profile too: `RemoteSession` keeps output that does not end in a
-newline and puts its sentinel on a line of its own (a heredoc, a trailing comment or `&` hung it), and takes
-`shell`, `shell_command` and an opt-in `match_anywhere` for interactive streams; the command guard has a
-`block_history_bang` option, and its refusal names the profile's own file.
+newline, puts its sentinel on a line of its own (a heredoc, a trailing comment or `&` hung it) and ends a read only
+at the sentinel's own line, decodes characters split between reads, and scans large outputs once; under a POSIX
+shell a command's input is `/dev/null` (a command that read input took the sentinel with it). It takes `shell`,
+`shell_command`, `init_timeout`, an opt-in `match_anywhere` for interactive streams, and `read_available`; the
+command guard has a `block_history_bang` option, and its refusal names the profile's own file.
 
 ---
 

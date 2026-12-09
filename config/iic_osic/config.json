@@ -3,5 +3,6 @@
   "shell_command": ["bash", "{base_dir}/server_side/iic_osic/container_shell.sh"],
   "env_setup_cmd": ". /dockerstartup/scripts/generate_container_user.sh > /dev/null; . ~/.bashrc > /dev/null 2>&1; cd /foss/designs",
   "work_dir": "/foss/designs",
-  "bridge_root": "/tmp/eda_mcp"
+  "bridge_root": "/tmp/eda_mcp",
+  "init_timeout": 600
 }

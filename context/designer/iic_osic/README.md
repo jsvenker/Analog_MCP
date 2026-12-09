@@ -15,8 +15,9 @@ sizing, analyses and measurements from the user's objective.
    or Python (KLayout) runs inside them. Check what is open (`status`) before editing; never overwrite a file the
    user did not ask you to change; save your work.
 3. **Read every reply.** A `run` reply ends in `RESULT: <value>`, or in `RESULT: ERROR (<message>)` with its
-   trace: fix the script and send it again. A `run` that timed out may still be running behind a dialog: look
-   (`status`, `screenshot`) before you resend anything that changes the design.
+   trace: fix the script and send it again. While a dialog is open in the editor (the user's, or one your script
+   opened), requests wait until it is closed, and a request that timed out runs then: have the dialog closed, and
+   look (`status`, `screenshot`) before you resend anything that changes the design.
 4. **Look at what you drew.** Take a `screenshot` after placing and wiring a schematic and after layout edits,
    and check it against your intent.
 5. **Netlist from the schematic.** Simulate the netlist xschem writes; do not retype a schematic's connectivity
