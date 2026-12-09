@@ -32,6 +32,12 @@ os.makedirs(logs_dir, exist_ok=True)
 session_timestamp = time.strftime("%Y%m%d_%H%M%S")
 log_filename = f"eda_mcp_{session_timestamp}_{os.getpid()}.log"
 log_filepath = os.path.join(logs_dir, log_filename)
+# A client such as omp may start a server per session: keep the newest 100 logs (their names sort by time)
+for _old_log in sorted(f for f in os.listdir(logs_dir) if f.startswith("eda_mcp_") and f.endswith(".log"))[:-99]:
+    try:
+        os.remove(os.path.join(logs_dir, _old_log))
+    except OSError:
+        pass
 
 # Configure logger
 logger = logging.getLogger("EDA_MCP")
