@@ -11,8 +11,10 @@ lines and names its log.
 
 - `engine`: `klayout` (IHP's sign-off deck), `magic`, `both`, or `gdscheck`.
 - `level`: `precheck` (the core front- and back-end rules), `macro` (default: adds off-grid, pin and zero-area
-  checks; skips chip-level density and antenna), `regular` (every check, for a chip). A single cell can fail fill
-  and density rules (`AFil.g`, `M1.j`) at `regular` although it passes `macro`.
+  checks), `regular` (adds IHP's maximal deck, chip-level density and antenna). Only `regular` checks the minimum
+  metal areas (`M1.d` to `M5.d`) and IHP's extra NWell and pSD rules (`NW.c`, `NW.f`, `pSD.b` to `pSD.e`): sign a
+  cell off there, except its density findings (`AFil.g`, `M1.j` to `M5.j`, `TM1.c`, `TM2.c`), which only a chip's
+  fill meets. Tested: a cell clean at `macro` had 23 minimum-area violations at `regular`.
 - The reply lists each violated rule with its description, its count and marker locations (cell, box in µm).
 - `show=True` opens the layout in KLayout and the report in its marker browser, where selecting a marker shows it;
   or zoom there with the klayout tool, `view.zoom_box(pya.DBox(x1, y1, x2, y2))`, and take a screenshot.

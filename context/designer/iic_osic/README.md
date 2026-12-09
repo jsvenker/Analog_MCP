@@ -46,13 +46,19 @@ sizing, analyses and measurements from the user's objective.
     out to its edge. Turning a finished cell to bring its pins to the sides moves the rails there too and changes
     nothing else. The wires out to the pins are the one exception to rule 10: run them between the device rows,
     over no transistor, and check the symmetry before they go in (guide `klayout`, "Pins").
+13. **Routing first, devices packed, routing over the actives.** Plan the routing before placing anything: which
+    nets set the cell's poles (an amplifier's fold and mirror nodes, its output) and a row order that joins each of
+    them in adjacent rows. Then place the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell)
+    allow: closer than legal first, then back off until front-end DRC passes. Only then route, over the transistors:
+    Metal2 down to the strips, Metal3 and Metal4 across the rows. Rows move apart only where a net does not fit, not
+    to make room for routing channels (guide `klayout`, "Compact layout").
 
 ## Guides
 
 | Topic | Read it for |
 |---|---|
 | `xschem` | schematics and testbenches through the Tcl bridge: symbols, ports, wires and labels, properties, saving, netlisting |
-| `klayout` | layouts through pya: SG13_dev PCells, layers, shapes and labels, symmetric layout, saving, viewing |
+| `klayout` | layouts through pya: SG13_dev PCells, layers, shapes and labels, symmetric and compact layout, saving, viewing |
 | `ngspice` | simulation: model libraries and corners, batch and interactive runs, measurements, waveform plots |
 | `verification` | DRC, LVS and PEX with `verify`: engines, levels, netlist formats, reading results |
 | `devices` | the SG13G2 devices: symbols, PCells, models, parameters and limits |

@@ -111,6 +111,38 @@ pair and the tail above VSS), its symmetry axis vertical:
 - The wires are the cell's only asymmetry: 7.9 µm² on the OTA, its core 0. They cost 0.3% of its UGF (149.34 to
   148.87 MHz).
 
+## Compact layout
+
+Placement serves the routing, and the routing runs over the transistors (execution contract, rule 13). Tested on a
+42-transistor gain-boosted folded-cascode OTA (84 fingers in 6 rows): rows set apart for routing channels, then the
+same rows packed to the front-end rules with Metal3 and Metal4 over them. Its area fell from 1803 to 649 µm², its
+fold nodes' wiring from 9.7 to 7.2 fF and its tail's from 7.3 to 3.6 fF, and its post-layout UGF rose from 343 to
+355 MHz.
+
+- Order the rows by the signal path, each pole-setting node in adjacent rows: on that OTA the fold nodes join the
+  PMOS sources, the PMOS cascodes and the NMOS input cascodes, the mirror node the PMOS and NMOS cascodes and the
+  mirror.
+- Units in a row: facing strips of neighbouring units 0.51 µm apart (Activ 0.21 µm), 0.55 µm + `l` beside a dummy
+  gate (`Gat.d`). Fingers of equal `w` and `l` whose facing strips share a net abut and share the strip.
+- Gate bars 0.3 µm tall, 0.36 µm from their row's diffusion (0.18 µm clear of the other gates' end caps), facing
+  bars of two rows 0.18 µm apart: 1.5 µm from diffusion to diffusion. Contact a bar over one of its gates, not
+  beyond the unit's end, where the contact takes width.
+- A PMOS row under one pSD rectangle (its Activ plus 0.18 µm sideways, 0.3 µm up and down): the PCells' own pSD
+  leaves gaps under 0.31 µm between units (`pSD.b`).
+- Guard rings: 0.21 µm from the outermost device sideways; a PMOS row's Activ 0.48 µm from the n-well ring's centre
+  line (its pSD reaches 0.3 µm and stays 0.09 µm from the ring's contacts, `Cnt.g1`); the p+ ring's and the n-well
+  ring's facing sides 0.9 µm apart, centre to centre (the n-well ring's NWell reaches 0.35 µm outside it and stays
+  0.24 µm from p+ Activ, `NW.f`, which only level `regular` checks).
+- Routing: Metal2 only vertical, over a strip and inside its row; Metal3 horizontal on levels 0.42 µm apart over the
+  rows and over the gate bars, a gate's landing on its bar's level; Metal4 vertical on a 0.5 µm grid. Before
+  routing, keep one landing per bar for its own net: nets routed first along a bar's level can cover them all.
+- Minimum areas (`M1.d` 0.09 µm², `M2.d` to `M5.d` 0.144 µm², only at level `regular`): a via stack's pads alone
+  fail them. Gate taps: Metal1 0.45 × 0.21 µm and Metal2 0.72 × 0.2 µm, along the bar; Metal2 drops at least 0.5
+  µm long at 0.29 µm; a Metal3 landing covers a whole 0.5 µm column interval; a dogbone strip (`w` under 0.3 µm)
+  a Metal1 pad of 0.29 × 0.4 µm.
+- A finger's width must be a multiple of 10 nm: the PCell centres its contacts on `w`/2, and at `w="1.375u"` they
+  land off the 5 nm grid and bar contacts appear (`CntB`).
+
 ## Vias
 
 Vias cost nothing, but the metal they land on can (execution contract, rule 11). The `via_stack` PCell draws arrays
