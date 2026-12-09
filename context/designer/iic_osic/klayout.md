@@ -66,6 +66,28 @@ A net's name for LVS is a text label on the metal's text layer, over a shape of 
 cells: `top.shapes(ly.layer(8, 25)).insert(pya.DText("VDD", pya.DTrans(pya.DVector(x, y))))`. Label every port
 of the cell with its schematic name.
 
+## Symmetric layout
+
+Symmetry comes first (execution contract, rule 10). Tested on a 5-transistor OTA (pair, mirror, tail):
+
+- Draw the transistors of a matched pair as single fingers (`ng=1`) and abut the fingers of a row so that
+  neighbours share a source/drain strip. In a MOS cell the strips are Metal1 at x 0.07 to 0.23 µm and one strip
+  pitch further (1.38 µm at `l="1u"`; read yours: `[s.dbbox() for s in pcell.shapes(ly.layer(8, 0)).each()]`),
+  so a finger whose left strip is centred at `x` goes at `x - 0.15`. Order the fingers A B B A (common centroid):
+  LVS combines the parallel fingers into the schematic's device, their widths adding up.
+- Put the symmetry axis at x = 0, and every row, tie, via, route and pin either on the axis or as a mirrored pair.
+  A net that leaves the row as a left and a right half (the shared sources of an A B B A pair) must be joined
+  across the axis, or LVS sees two nets.
+- Dummy gates at both ends of each row: GatPoly of the fingers' length, 0.18 µm from the row's Activ, each tied
+  to its row's rail through a `via_stack` from GatPoly. Left floating, they are floating nets in PEX.
+- Check the symmetry before LVS; the area that differs from the mirror image must be 0:
+
+```python
+mirror = pya.ICplxTrans(1.0, 180.0, True, 0, 0)    # mirror about the y axis
+sum((pya.Region(top.begin_shapes_rec(li)) ^ pya.Region(top.begin_shapes_rec(li)).transformed(mirror)).area()
+    for li in ly.layer_indexes()) * ly.dbu ** 2      # um2
+```
+
 ## Viewing
 
 - `view.zoom_fit()`, `view.zoom_box(pya.DBox(x1, y1, x2, y2))`, `view.max_hier()` (draw every level).

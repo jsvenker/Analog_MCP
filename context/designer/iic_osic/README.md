@@ -30,13 +30,17 @@ sizing, analyses and measurements from the user's objective.
 9. **Shells.** Each tool keeps a shell of its own (working directory, environment). `remote_control` may delete
    or overwrite only under `/foss/designs` and `/tmp`; ask the user for anything else. ngspice's interactive
    session holds the ngspice tool's shell until `stop_interactive`.
+10. **Symmetry first.** The most important property of a layout is its symmetry: make every layout as
+    symmetrical as possible. Matched devices (differential pairs, current mirrors) go in a common-centroid order
+    with dummies at the row ends, the whole cell mirror-symmetric about one axis, every net routed on the axis or as
+    a mirrored pair. Check it before you call a layout done (guide `klayout`, "Symmetric layout").
 
 ## Guides
 
 | Topic | Read it for |
 |---|---|
 | `xschem` | schematics and testbenches through the Tcl bridge: symbols, ports, wires and labels, properties, saving, netlisting |
-| `klayout` | layouts through pya: SG13_dev PCells, layers, shapes and labels, saving, viewing |
+| `klayout` | layouts through pya: SG13_dev PCells, layers, shapes and labels, symmetric layout, saving, viewing |
 | `ngspice` | simulation: model libraries and corners, batch and interactive runs, measurements, waveform plots |
 | `verification` | DRC, LVS and PEX with `verify`: engines, levels, netlist formats, reading results |
 | `devices` | the SG13G2 devices: symbols, PCells, models, parameters and limits |
@@ -48,7 +52,7 @@ sizing, analyses and measurements from the user's objective.
 1. Schematic of the cell in xschem with its ports, saved as `/foss/designs/<design>/<cell>.sch`, and a testbench
    schematic around it.
 2. Netlist the testbench in xschem, simulate it with ngspice, size and iterate.
-3. Layout of the cell in KLayout from SG13_dev PCells, wired in metal with net labels, saved as `<cell>.gds`
-   with top cell `<cell>`.
+3. Layout of the cell in KLayout from SG13_dev PCells, symmetric (rule 10), wired in metal with net labels, saved
+   as `<cell>.gds` with top cell `<cell>`.
 4. `verify` DRC (KLayout, level `macro`) and fix until clean; LVS of `<cell>.gds` against `<cell>.sch` until
    `match`; PEX, and simulate the extracted netlist in the testbench.
