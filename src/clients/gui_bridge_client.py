@@ -213,7 +213,8 @@ class XschemClient(GuiBridgeClient):
         return f"xschem print png {tcl_quote(png_path)} {width} {height}\nfile size {tcl_quote(png_path)}"
 
     def quit_script(self) -> str:
-        return "xschem exit closewindow force"
+        # exit closes only the current tab or window (IHP's xschemrc turns tabs on), so close the others first
+        return "xschem new_schematic destroy_all force\nxschem exit closewindow force"
 
     def status_script(self) -> str:
         # xschem keeps the netlist directory in the Tcl variable netlist_dir (empty: ~/.xschem/simulations)
