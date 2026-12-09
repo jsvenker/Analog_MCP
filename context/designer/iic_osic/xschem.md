@@ -85,3 +85,6 @@ subcircuit gets them as its ports, and LVS compares them with the layout's label
   `X`: keep it.
 - Script errors leave xschem as it was at the failing command: check `xschem get instances` or a screenshot
   before running the fixed script again, or start over with `xschem clear force`.
+- xschem keeps schematics in tabs (IHP's setup turns them on): `xschem new_schematic create {} <path>` opens a file
+  in a new tab. Opening a file that is already open asks in a modal dialog, which holds up every request until
+  the user answers it.
