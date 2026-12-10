@@ -69,8 +69,9 @@ variable. Trace names are lower case: `v(<net>)`, `i(<source>)`.
 ## Post-layout
 
 `verify` PEX writes the extracted subcircuit (guide `verification`). `.include` it in the testbench in place of the
-schematic's subcircuit, and connect it by the port order of its `.subckt` line, which differs between the PEX
-engines.
+schematic's subcircuit and connect it by port name: read its `.subckt` line and give each port its net. The order
+differs between the PEX engines and, with Magic, between layouts of one cell: it changed when an OTA's pin labels
+moved from Metal3 to Metal2, and the testbench that kept the old order measured -13.8 dB instead of 85 dB.
 
 ## Open-loop gain
 

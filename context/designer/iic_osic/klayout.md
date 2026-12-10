@@ -113,71 +113,77 @@ pair and the tail above VSS), its symmetry axis vertical:
 
 ## Compact layout
 
-Placement serves the routing, and the routing runs over the transistors (execution contract, rule 13). Tested on a
-42-transistor gain-boosted folded-cascode OTA in 6 rows: rows set apart for routing channels (1801 µm², post-layout
-UGF 343 MHz), the same rows packed to the front-end rules with Metal3 and Metal4 over them (612 µm², 355 MHz, its
-fold nodes' wiring from 9.7 to 7.2 fF), then each row's fingering balanced and Metal5 added (444 µm², 363 MHz with
-the input pair widened from 5.5 to 6.3 µm, which keeps 2% of GBW margin at SS, 85 °C).
+Placement serves the routing, and the routing runs over the transistors (execution contract, rules 11, 13 and 14).
+Tested on a 42-transistor gain-boosted folded-cascode OTA in 7 rows: rows set apart for routing channels (1801 µm²,
+post-layout UGF 343 MHz), the same rows packed to the front-end rules with Metal3 and Metal4 over them (612 µm²,
+355 MHz), each row's fingering balanced and Metal5 added (444 µm², 363 MHz), then Metal2 straps over the rows with
+Metal3 risers, NMOS and PMOS rows alternating and the wells tied in the rows (353 µm², 374 MHz full RC and 314 MHz
+at SS, 85 °C; 280 vias, 142 of them the terminals' Via1).
 
 - Order the rows by the signal path, each pole-setting node in adjacent rows: on that OTA the fold nodes join the
-  PMOS sources, the PMOS cascodes and the NMOS input cascodes, the mirror node the PMOS and NMOS cascodes, the input
-  pair's drains the input cascodes. With the pair one row further from its cascodes, its drains' wires were 2.5 to
-  3.2 µm longer and the phase margin 1° lower.
-- The cell is as wide as its widest row and as tall as its rows with their gate bars and levels: choose each
+  NMOS input cascodes to the PMOS sources and cascodes, the mirror node and the output the PMOS cascodes to the
+  NMOS cascodes, each booster's NMOS row its PMOS row. With the pair one row further from its cascodes, its
+  drains' wires were 2.5 to 3.2 µm longer and the phase margin 1° lower.
+- The cell is as wide as its widest row and as tall as its rows with their gate bars and well ties: choose each
   device's finger count (W and L fixed) so that the rows come out about equally wide and a row's devices about
-  equally tall, since a short device beside a tall one leaves the difference empty. On the OTA the input pair went
-  from 4 fingers of 2.75 µm to 20 of 0.55 µm and the PMOS sources from 8 × 3.75 to 12 × 2.5 µm. A mirror-symmetric
-  common-centroid pair needs an even finger count per device (2 + 2 or 10 + 10, not 5 + 5).
+  equally tall, since a short device beside a tall one leaves the difference empty. A mirror-symmetric
+  common-centroid pair needs an even finger count per device (2 + 2 or 4 + 4, not 5 + 5).
 - Fingering changes the device: the models scale with the finger width, so the same W in other fingers is another
   device. Put the layout's `ng` into the schematic and simulate it again. On the OTA the tail as 8 × 1.0 µm (its
   reference diode's finger width) instead of 4 × 2.0 µm carried 37.4 instead of 40.3 µA and cost 18 MHz of UGF,
   until its W went from 8.0 to 8.56 µm.
+- No device near the minimum size: a 0.2 × 0.2 µm transistor matches poorly and leaves a hole in its row. Size it
+  to its row's finger width at its W/L where the circuit allows, and simulate again: shorter L moves the currents
+  more than W/L says. On the OTA the boosters' devices went from 0.2/0.2, 0.22/0.3 and 0.26/1.0 µm to 1.0/0.2,
+  1.0/0.5 and 0.5/1.2 µm (their loads need the long L for the boosters' gain) at 1.2 dB of A0; MC3/MC4 at
+  2.0/0.89 µm instead of 1.12/0.5 µm, same W/L, cost 2.8 dB and stayed.
 - Units in a row: facing strips of neighbouring units 0.51 µm apart (Activ 0.21 µm), 0.55 µm + `l` beside a dummy
   gate (`Gat.d`). Fingers of equal `w` and `l` whose facing strips share a net abut and share the strip.
-- Gate bars 0.3 µm tall, 0.36 µm from their row's diffusion (0.18 µm clear of the other gates' end caps), facing
-  bars of two rows 0.18 µm apart: 1.5 µm from diffusion to diffusion. Contact a bar over one of its gates, not
-  beyond the unit's end, where the contact takes width.
-- A PMOS row under one pSD rectangle (its Activ plus 0.18 µm sideways, 0.3 µm up and down): the PCells' own pSD
-  leaves gaps under 0.31 µm between units (`pSD.b`).
-- Guard rings: 0.21 µm from the outermost device sideways; a PMOS row's Activ 0.48 µm from the n-well ring's centre
-  line (its pSD reaches 0.3 µm and stays 0.09 µm from the ring's contacts, `Cnt.g1`); the p+ ring's and the n-well
-  ring's facing sides 0.9 µm apart, centre to centre (the n-well ring's NWell reaches 0.35 µm outside it and stays
-  0.24 µm from p+ Activ, `NW.f`, which only level `regular` checks).
-- Routing: Metal2 only vertical, over a strip and inside its row; Metal3 horizontal on levels 0.42 µm apart over the
-  rows and over the gate bars, a gate's landing on its bar's level; Metal4 vertical on a 0.5 µm grid; Metal5 on the
-  Metal3 levels where Metal3 is taken. Before routing, keep one landing per bar for its own net: nets routed first
-  along a bar's level can cover them all. A row short of levels shows as a terminal left with no free landing: give
-  that row the extra level. Moving the sensitive nets' runs from Metal3 to Metal5, at the same lengths, cost the OTA
-  0.7° of phase margin.
-- Minimum areas (`M1.d` 0.09 µm², `M2.d` to `M5.d` 0.144 µm², only at level `regular`): a via stack's pads alone
-  fail them. Gate taps: Metal1 0.45 × 0.21 µm and Metal2 0.72 × 0.2 µm, along the bar; Metal2 drops at least 0.5
-  µm long at 0.29 µm; a Metal3 landing covers a whole 0.5 µm column interval; a dogbone strip (`w` under 0.3 µm)
-  a Metal1 pad of 0.29 × 0.4 µm; a route that steps from Metal3 to Metal5 at one node a Metal4 pad of 0.29 × 0.5 µm
-  toward a level no other net uses in that column.
+- Gate bars 0.3 µm tall, 0.31 µm from their row's diffusion (`Gat.d`, `Cnt.e`), 0.51 µm where a unit's gates
+  alternate between two bars (clear of the other gates' end caps by 0.18 µm); facing bars of two rows 0.18 µm
+  apart. Neighbouring units whose gates share a net share one bar: one tap instead of one per unit (five became one
+  on the OTA's vbn2 row).
+- A run of PMOS rows under one pSD rectangle, the bars between included (Activ plus 0.18 µm sideways, 0.3 µm up and
+  down): the PCells' own pSD leaves gaps under 0.31 µm between units (`pSD.b`), and so do two rows' across a bar.
+- N-well ties: an n+ stripe 0.3 µm tall with a row of contacts and 0.16 µm of Metal1 over them, along a PMOS row's
+  side away from its gate bar and 0.33 µm from its Activ (pSD reaches 0.3 µm past the gates, `pSD.i`, and stops
+  0.03 µm short of n+, `pSD.d1`). The row's VDD strips drop onto it on Metal1. NWell 0.31 µm around the PMOS
+  (`NW.c`) and 0.24 µm around the stripe (`NW.e`), 0.31 µm from NMOS Activ (`NW.d`); an NMOS row's gate bar 0.07 µm
+  from the stripe's Activ (`Gat.d`), its taps' Metal1 0.18 µm from the stripe's. One stripe ties a well of two rows
+  (`LU.a` allows 20 µm).
+- One p+ ring around the cell: 0.21 µm beside the NMOS, 0.24 µm beyond the n-wells (`NW.f`), 0.55 µm beyond the
+  outer NMOS rows' diffusion (its pSD 0.3 µm from their gates, `pSD.j`; its Activ and contacts clear of their end
+  caps, `Gat.d`, `Cnt.f`). The OTA's VSS rows drop their sources onto it on Metal1. In place of a ring around each
+  well type, the ties and the one ring took the OTA from 20.8 to 19.9 µm in height (367 to 353 µm²).
+- Routing: Metal2 horizontal on tracks 0.42 µm apart, over each row from 0.165 µm inside its diffusion (a Via1's
+  Metal1 pad, 0.21 × 0.29 µm on the 0.16 µm strip, stays on the strip) and along each gate bar and the ring; Metal3
+  vertical on a 0.42 µm grid over everything; Metal4 and Metal5 likewise above them. A maze router that charges
+  each via as 1.5 µm of wire and Metal4/5 1.6 times Metal2/3 keeps a connection between two rows at four vias.
+- Before routing, plan the straps: in each row one track per net for its strips (one strap where they lie within
+  2 µm), the strips that reach the fewest tracks first (a short device's), mirrored like the row; and one tap on
+  every gate bar. Other nets keep off them. Without that, nets routed first along a short row's two tracks walled
+  in later nets' strips, and a pin wire along a bar track covered the other units' taps. Each reservation is 0.72
+  µm at least (the minimum area) and grows to whichever side is free: centred, single strips 0.51 to 0.88 µm
+  apart did not fit two tracks.
+- Minimum areas (`M1.d` 0.09 µm², `M2.d` to `M5.d` 0.144 µm², only at level `regular`): a gate tap's Metal1
+  0.45 × 0.21 µm along the bar; every Metal2 to Metal5 piece 0.72 µm long at least.
 - A finger's width must be a multiple of 10 nm: the PCell centres its contacts on `w`/2, and at `w="1.375u"` they
   land off the 5 nm grid and bar contacts appear (`CntB`).
 
 ## Vias
 
-Vias cost nothing, but the metal they land on can (execution contract, rule 11). The `via_stack` PCell draws arrays
-(`vn_columns` × `vn_rows`) with every enclosure: contacts on a 0.34 µm pitch, Via1 on 0.41 µm. Tested on a
-5-transistor OTA:
+One minimum cut per change of metal (execution contract, rule 11), drawn as boxes: the `via_stack` PCell's square
+pads (0.29 µm) do not fit tracks 0.42 µm apart.
 
-- A strip that carries current (a tail, a rail): one column of `n = int((length + 0.12) / 0.41)` Metal1-Metal2 vias
-  along the whole strip, 0.41 n - 0.12 µm long and 0.21 µm wide (9 on a 4 µm strip), with the Metal2 above covering
-  the whole column.
-- A strip of a high-impedance signal node (an amplifier's output, a current mirror's gate node): only the vias
-  where the routing's Metal2 meets it, a `vn_rows=2` stack at its end, and one GatPoly-Metal2 stack where a riser
-  crosses a gate bar, with no contact strip along the bar. On the OTA, full columns on every strip and a contact
-  strip along the mirror's gate bar added 1.3 fF on x (the mirror's gate node) and 0.4 fF on OUT and cost 0.5% of
-  the UGF (149.30 to 148.50 MHz), most of it through the OUT-x coupling across the mirror output's gate and drain
-  (Miller). With full columns on the tail only, the UGF is 149.34 MHz.
-- On the end of a gate of `l="1u"`: a GatPoly stack of 3 columns by 2 rows below the finger (poly pad
-  0.98 × 0.64 µm). On the OTA's inputs it costs nothing in an open-loop testbench, whose ideal sources drive them;
-  in a circuit, input capacitance loads the driver. Along a poly bar not on a high-impedance signal node: one row
-  of as many columns as the bar holds (17 fit on a 5.8 µm bar).
-- Metal1 wider than 0.3 µm that runs more than 1 µm alongside another Metal1 shape needs 0.22 µm from it, not
-  0.18 µm (DRC `M1.e`): the wide pad of a large array is such a shape.
+- Via1 to Via4: 0.19 µm cuts, 0.22 µm apart; the metals 0.005 µm around them on a wire's sides and 0.05 µm at its
+  ends (`Vn.c`, `M2.c1`), so a 0.2 µm wire holds its cut and ends 0.145 µm past its centre. Metal1 needs 0.01 µm
+  around a Via1 (`V1.c`): on a PCell's 0.16 µm strip, a Metal1 pad of 0.21 × 0.29 µm.
+- A gate tap: a Cont (0.16 µm with 0.07 µm of poly around it, `Cnt.d`: a 0.3 µm bar holds it) under a Via1, a
+  0.3 µm poly pad and Metal1 0.45 × 0.21 µm along the bar.
+- Extra cuts load the nodes that set the poles. Tested on a 5-transistor OTA: via columns along every strip and a
+  contact strip along the mirror's gate bar added 1.3 fF on the mirror's gate node and 0.4 fF on OUT and cost 0.5%
+  of the UGF (149.30 to 148.50 MHz), most of it through the OUT-x coupling across the mirror output's gate and drain
+  (Miller).
 - PEX mode 2 extracts capacitance only: it shows the metal a via needs, not its lower resistance. For both, run
   `sak-pex.sh -m 3 -t 0 -r 0 -y 0 -w pex_rc <cell>.gds` in the layout's directory (`run_terminal_command`): the
   verify tool's mode 3 keeps extresist's defaults, which leave out nets under 10 Ω end to end and merge resistors

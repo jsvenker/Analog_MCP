@@ -35,25 +35,28 @@ sizing, analyses and measurements from the user's objective.
     with dummies at the row ends, the whole cell mirror-symmetric about one axis, every net routed on the axis or as
     a mirrored pair, the wires out to the pins excepted (rule 12). Check it before you call a layout done (guide
     `klayout`, "Symmetric layout").
-11. **Vias are free.** Wherever two layers connect, put as many contacts and vias as fit: a via column along the
-    whole of every source/drain strip that connects up, contact arrays on gate ends and along poly bars, several
-    vias at every change of metal (guide `klayout`, "Vias"). The metal they land on is not free, though: keep full
-    via columns on the nets that carry current (tail, rails, guard-ring ties), where they help electromigration and
-    IR drop, but on the high-impedance signal nodes whose capacitance sets the cell's poles (an amplifier's output,
-    a current mirror's gate node) use only the vias that fit in the metal the routing needs anyway.
+11. **Few vias, one cut each.** A connection changes metal as few times as it can, with one minimum cut per change:
+    a strip joins a Metal2 track where the track crosses it (one Via1), the track a Metal3 riser (one Via2), so two
+    rows join with four vias, and a gate bar's tap is a Cont and a Via1 stacked. No via columns along strips, no
+    stack higher than the layer the route takes next, no detour through Metal4 or Metal5 where Metal2 and Metal3
+    fit. At microamps a single cut's resistance costs nothing (guide `klayout`, "Vias").
 12. **Pins on the edges, as the schematic reads.** VDD along the top, VSS along the bottom, inputs on the left
-    edge, outputs on the right. Draw the cell upright that way (PMOS under VDD, NMOS above VSS) and route each pin
-    out to its edge. Turning a finished cell to bring its pins to the sides moves the rails there too and changes
-    nothing else. The wires out to the pins are the one exception to rule 10: run them between the device rows,
-    over no transistor, and check the symmetry before they go in (guide `klayout`, "Pins").
-13. **Routing first, devices packed, routing over the actives.** Plan the routing before placing anything: which
-    nets set the cell's poles (an amplifier's fold and mirror nodes, its output) and a row order that joins each of
-    them in adjacent rows. Choose each device's finger count so that the rows come out about equally wide and a
-    row's devices about equally tall, and put that `ng` into the schematic: fingering changes a device. Then place
-    the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell) allow: closer than legal first,
-    then back off until front-end DRC passes. Only then route, over the transistors: Metal2 down to the strips,
-    Metal3 and Metal5 across the rows, Metal4 between them. Rows move apart only where a net does not fit, not to
-    make room for routing channels (guide `klayout`, "Compact layout").
+    edge, outputs on the right. Draw the cell upright that way and route each pin out to its edge. Turning a
+    finished cell to bring its pins to the sides moves the supplies there too and changes nothing else. The wires
+    out to the pins are the one exception to rule 10: run them between the device rows, over no transistor, and
+    check the symmetry before they go in (guide `klayout`, "Pins").
+13. **Routing first, devices packed, routing over the actives, no channels.** Plan the routing before placing
+    anything: which nets set the cell's poles (an amplifier's fold and mirror nodes, its output) and a row order
+    that joins each of them in adjacent rows. Choose each device's finger count so that the rows come out about
+    equally wide and a row's devices about equally tall, and put that `ng` into the schematic: fingering changes a
+    device. Then place the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell) allow: closer
+    than legal first, then back off until front-end DRC passes. Only then route, over the transistors: Metal2 across
+    the rows, Metal3 up and down over everything, Metal4 and Metal5 only for what those cannot take. Rows never move
+    apart for wires: where nets do not fit, change the placement (guide `klayout`, "Compact layout").
+14. **NMOS and PMOS rows alternate, wells tied in the rows, one ring.** Order the NMOS and PMOS rows as the signal
+    flows, two of a kind side by side where the circuit wants it. Each run of PMOS rows sits in one n-well, tied by
+    an n+ stripe along one of its rows, and a single p+ guard ring around the whole cell ties the substrate: no ring
+    per well or per device type (guide `klayout`, "Compact layout").
 
 ## Guides
 
