@@ -67,6 +67,21 @@ sizing, analyses and measurements from the user's objective.
 
 `designer_guide(topic='<topic>')` returns one.
 
+## IHP SG13G2 knowledge across the three servers
+
+The kit has three MCP servers, and the knowledge specific to SG13G2 is split among their guides: each server returns
+only its own (`designer_guide(topic=...)`), and each repository keeps them in `context/designer/iic_osic/<topic>.md`.
+
+| server (repository) | guides with SG13G2 specifics |
+|---|---|
+| analog: `EDA_MCP` (jsvenker/Analog_MCP), this server | `devices` (MOSFETs, HBTs, resistors, capacitors, taps and rings), `ngspice` (model libraries and corners), `klayout` (the `SG13_dev` PCells), `verification` (IHP's DRC deck and its levels) |
+| digital verification: `Digital_EDA_MCP` (jsvenker/DV_MCP) | `gate_level` (the `sg13g2_stdcell` Verilog models and why Verilator cannot run them, LibreLane's SDF corners) |
+| physical design: `PD_MCP` (jsvenker/RTL2GDS_MCP) | `ihp_digital` (standard cells, corners, metal stack, the flow's defaults on IHP), `verification` (DRC decks and levels, the digital LVS) |
+
+The PDK's own documents are in the container, in `$PDK_ROOT/ihp-sg13g2/libs.doc/doc/`: `SG13G2_os_process_spec.pdf`,
+`SG13G2_os_layout_rules.pdf` and `EM_Simulation_Overview.pdf`. They are the reference for the process's rules and
+numbers; the guides record how the tools apply them, as tested.
+
 ## The flow
 
 1. Schematic of the cell in xschem with its ports, saved as `/foss/designs/<design>/<cell>.sch`, and a testbench
