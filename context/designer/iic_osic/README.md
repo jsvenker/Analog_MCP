@@ -11,15 +11,17 @@ sizing, analyses and measurements from the user's objective.
 1. **Container paths.** Every tool works in the same container. The user's designs live under `/foss/designs`,
    which is their design folder outside the container too. Give a design a folder of its own,
    `/foss/designs/<design>/`, its simulation netlists `<design>/simulation/`.
-2. **Live editors, shared with the user.** xschem and KLayout run on the user's display, and your Tcl (xschem)
-   or Python (KLayout) runs inside them. Check what is open (`status`) before editing; never overwrite a file the
-   user did not ask you to change; save your work.
+2. **Headless by default.** Run xschem and KLayout without windows on the user's display: `xschem -x -q --script
+   <file.tcl>` and `klayout -zz -r <script.py>` in the container (the PDK's symbols and PCells load there too).
+   Open the live editors (the `xschem` and `klayout` tools) only when the user asks to see or edit something with
+   you; then check what is open (`status`) before editing, never overwrite a file the user did not ask you to
+   change, and save your work.
 3. **Read every reply.** A `run` reply ends in `RESULT: <value>`, or in `RESULT: ERROR (<message>)` with its
    trace: fix the script and send it again. While a dialog is open in the editor (the user's, or one your script
    opened), requests wait until it is closed, and a request that timed out runs then: have the dialog closed, and
    look (`status`, `screenshot`) before you resend anything that changes the design.
-4. **Look at what you drew.** Take a `screenshot` after placing and wiring a schematic and after layout edits,
-   and check it against your intent.
+4. **Look at what you drew.** Render each schematic sheet (xschem `print svg`, guide `xschem`) and each layout to a
+   picture after placing and wiring, and check it against your intent and the reference drawing (rule 15).
 5. **Netlist from the schematic.** Simulate the netlist xschem writes; do not retype a schematic's connectivity
    into a deck.
 6. **PDK models.** Simulate with the PDK's model libraries and corners (guide `ngspice`).
@@ -51,12 +53,31 @@ sizing, analyses and measurements from the user's objective.
     equally wide and a row's devices about equally tall, and put that `ng` into the schematic: fingering changes a
     device. Then place the devices as close as the front-end rules (Activ, GatPoly, Cont, pSD, NWell) allow: closer
     than legal first, then back off until front-end DRC passes. Only then route, over the transistors: Metal2 across
-    the rows, Metal3 up and down over everything, Metal4 and Metal5 only for what those cannot take. Rows never move
-    apart for wires: where nets do not fit, change the placement (guide `klayout`, "Compact layout").
+    the rows, Metal3 up and down over everything, Metal4 and Metal5 only for what those cannot take. Poly joins only
+    the fingers of one device (or of one interdigitated unit) over a few µm; every connection between devices runs
+    in metal. Rows never move apart for wires: where nets do not fit, change the placement. No empty space: a row
+    that comes out wider than the others gets its devices refingered or moved until the outline is filled (guide
+    `klayout`, "Compact layout").
 14. **NMOS and PMOS rows alternate, wells tied in the rows, one ring.** Order the NMOS and PMOS rows as the signal
     flows, two of a kind side by side where the circuit wants it. Each run of PMOS rows sits in one n-well, tied by
     an n+ stripe along one of its rows, and a single p+ guard ring around the whole cell ties the substrate: no ring
     per well or per device type (guide `klayout`, "Compact layout").
+15. **Schematics read like the textbook.** Before drawing a schematic, look up in the user's Zotero library how the
+    books draw that architecture (Sansen, Gray, Carusone and others) and follow that arrangement: supplies at the
+    top, ground at the bottom, inputs on the left, outputs on the right, the signal flowing left to right,
+    differential halves mirrored about a vertical axis. Wire the devices, with net labels only for supplies,
+    biases, pins and nodes that would otherwise cross the sheet, and label every named node on its wire. Put the
+    device sizes in a table on the sheet when they would crowd the wiring, and cite the reference drawings in the
+    sheet's notes (guide `xschem`, "Drawing a schematic").
+16. **Hierarchy with representative symbols.** Make each sub-circuit (bias generator, gain booster, common-mode
+    feedback, ...) a cell of its own whose symbol shows what it is: an amplifier as a triangle with + and - inputs
+    and its output at the tip, a bias block as a box with a current-source glyph and its outputs named. Pins as in
+    rule 15: supplies top and bottom, biases referred to VDD on the top edge and to VSS on the bottom edge, inputs
+    left, outputs right.
+17. **Every sheet on a border page.** Every schematic, sub-blocks and testbenches included, sits on a border page
+    with zones and a title block (title, cell, project, PDK, owner, drawn, date, sheet, revision):
+    `/foss/designs/common/border_a3.sym` or `border_a4.sym`. Before calling a schematic done, netlist it and
+    compare it, flattened, device by device with the netlist that was simulated.
 
 ## Guides
 

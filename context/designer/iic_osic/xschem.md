@@ -13,37 +13,72 @@ in the design folder).
 
 ## Drawing a schematic
 
-Coordinates are xschem units (grid 10); y grows downward. A net is the wires and pins that touch, joined with every
-label of the same `lab` (`lab_pin`, `ipin`, `opin`, `iopin`). So: place a device, ask where its pins are, draw a
-short wire from each pin and put a net label at its end; the nets follow from the names. Example (a CMOS inverter
-cell, tested):
+Draw schematics without a window (README rule 2): write the `.sch` file with a script, or run Tcl with `xschem -x -q
+--script <file.tcl>` from the design folder, and render the sheets to look at them (below). The live editor and its
+commands (further down) are for working on a schematic with the user.
 
-```tcl
-proc last_inst {} { xschem getprop instance [expr {[xschem get instances] - 1}] name }
-# A short wire from each pin and a net label at its end: {pin net dx dy ...}
-proc wire_label {inst specs} {
-	foreach {pin net dx dy} $specs {
-		lassign [xschem instance_pin_coord $inst name $pin] - x y
-		xschem wire $x $y [expr {$x + $dx}] [expr {$y + $dy}]
-		xschem instance devices/lab_pin.sym [expr {$x + $dx}] [expr {$y + $dy}] 0 [expr {$dx < 0}] "name=l[incr ::lab] lab=$net"
-	}
-}
-set ::lab 0
-xschem clear force
-xschem instance sg13g2_pr/sg13_lv_pmos.sym 0 -60 0 0 {name=MP0 l=0.13u w=1.12u ng=1 m=1 model=sg13_lv_pmos spiceprefix=X}
-wire_label [last_inst] {S VDD 40 0 B VDD 40 0 G A -40 0 D Y 40 0}
-xschem instance sg13g2_pr/sg13_lv_nmos.sym 0 60 0 0 {name=MN0 l=0.13u w=0.74u ng=1 m=1 model=sg13_lv_nmos spiceprefix=X}
-wire_label [last_inst] {D Y 40 0 B VSS 40 0 G A -40 0 S VSS 40 0}
-xschem instance devices/ipin.sym -200 0 0 0 {name=p1 lab=A}
-xschem instance devices/opin.sym 200 0 0 0 {name=p2 lab=Y}
-xschem instance devices/iopin.sym -200 -120 0 0 {name=p3 lab=VDD}
-xschem instance devices/iopin.sym -200 120 0 0 {name=p4 lab=VSS}
-file mkdir /foss/designs/inv
-xschem saveas /foss/designs/inv/inv.sch
-xschem zoom_full
+A schematic is drawn for a person to read (README rules 15 to 17): arranged as the textbooks draw that architecture,
+supplies on top, ground at the bottom, inputs left, outputs right, devices joined by wires. Coordinates are xschem
+units (grid 10); y grows downward. A net is the wires and pins that touch, a wire's end on another wire joining it
+(a T, drawn with a dot), plus every label of the same `lab` (`lab_pin`, `ipin`, `opin`, `iopin`). Two wires that
+only cross do not connect.
+
+- IHP's MOSFET symbols, placed at (x, y): NMOS drain (x+20, y-30), source (x+20, y+30); PMOS source (x+20, y-30),
+  drain (x+20, y+30); gate (x-20, y); bulk (x+20, y). Flip 1 mirrors them about x. A device whose source is on its
+  rail gets a wire from bulk to source; any other bulk a short stub with a VDD or VSS label.
+- Resistors (`rppd`, `rhigh`) P (x, y-30), M (x, y+30); `cap_cmim` c0 (x, y-30), c1 (x, y+30). Rotation 1 turns them
+  horizontal with P or c0 at (x+30, y).
+- `hide_texts=true` on an instance hides its symbol's texts (name, W, L): then write the name beside the device and
+  the sizes in a table, so that no text sits on a wire.
+- Name every node a reader or a testbench cares about with a label on its wire: an unnamed net becomes `net<n>` in
+  the netlist.
+
+A wired CMOS inverter cell (tested: its netlist is `XMP0 Y A VDD VDD sg13_lv_pmos ...` and `XMN0 Y A VSS VSS
+sg13_lv_nmos ...`):
+
+```
+v {xschem version=3.4.8RC file_version=1.3}
+G {}
+K {}
+V {}
+S {}
+E {}
+C {sg13g2_pr/sg13_lv_pmos.sym} 0 -60 0 0 {name=MP0 l=0.13u w=1.12u ng=1 m=1 model=sg13_lv_pmos spiceprefix=X}
+C {sg13g2_pr/sg13_lv_nmos.sym} 0 60 0 0 {name=MN0 l=0.13u w=0.74u ng=1 m=1 model=sg13_lv_nmos spiceprefix=X}
+N -100 -140 20 -140 {}
+N 20 -140 20 -90 {}
+N 20 -90 20 -60 {}
+N 20 -30 20 30 {}
+N 20 60 20 90 {}
+N 20 90 20 140 {}
+N -100 140 20 140 {}
+N -20 -60 -20 60 {}
+N -100 0 -20 0 {}
+N 20 0 100 0 {}
+C {iopin.sym} -100 -140 0 1 {name=p3 lab=VDD}
+C {iopin.sym} -100 140 0 1 {name=p4 lab=VSS}
+C {ipin.sym} -100 0 0 0 {name=p1 lab=A}
+C {opin.sym} 100 0 0 0 {name=p2 lab=Y}
 ```
 
-The commands:
+Border pages and hierarchy (README rules 16 and 17): place `common/border_a3.sym` or `common/border_a4.sym` at
+(0, 0) with `title=`, `cell=`, `project=`, `pdk=`, `owner=`, `drawn=`, `date=`, `sheet=`, `rev=` and draw inside its
+frame; a sub-block is a `.sch` of its own with a `.sym` beside it (`K {type=subcircuit format="@name @pinlist
+@symname" template="name=x1"}`, one `B 5` box per pin named as the sub-block's `ipin`/`opin`/`iopin`). The design
+folder's `xschemrc` makes `common/` and `<design>/` symbols resolve:
+
+```
+source /headless/.xschem/xschemrc
+append XSCHEM_LIBRARY_PATH :/foss/designs
+```
+
+Netlist and look, from the design folder (its `xschemrc` applies): `xschem -x -q -n -s -o netlist <cell>.sch`
+writes `netlist/<cell>.spice`, the sub-blocks as `.subckt`s; a Tcl script with `xschem load <cell>.sch` and
+`xschem print svg <file.svg> <w> <h> <x1> <y1> <x2> <y2>` exports a page, which `cairosvg` (in the container)
+turns into a PNG once the lines are thickened (`stroke-width: 2.2` in the SVG's styles). Compare the netlist,
+flattened, with the one that was simulated before calling the schematic done (README rule 17).
+
+The live editor's commands:
 
 - `xschem clear force`: a new, empty schematic (discards the open one without asking).
 - `xschem instance <symbol> <x> <y> <rot> <flip> [<properties>]`: properties as `key=value` pairs, a value with
@@ -80,8 +115,8 @@ subcircuit gets them as its ports, and LVS compares them with the layout's label
 
 ## Pitfalls
 
-- A label placed right on a pin connects too, but its text covers the symbol; a wire stub keeps the drawing
-  readable.
+- A label placed right on a pin connects too, but its text covers the symbol: join pins with wires and put labels
+  on wires.
 - IHP's device symbols carry `spiceprefix=X` (their models are subcircuits), so their netlist lines start with
   `X`: keep it.
 - Script errors leave xschem as it was at the failing command: check `xschem get instances` or a screenshot
